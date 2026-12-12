@@ -86,9 +86,6 @@ enum pon_restart_reason {
 #ifdef CONFIG_INPUT_QPNP_POWER_ON
 int qpnp_pon_system_pwr_off(enum pon_power_off_type type);
 int qpnp_pon_is_warm_reset(void);
-#ifdef CONFIG_LGE_PM_SMPL_COUNTER
-int qpnp_pon_read_poff_sts(void);
-#endif
 int qpnp_pon_trigger_config(enum pon_trigger_source pon_src, bool enable);
 int qpnp_pon_wd_config(bool enable);
 int qpnp_pon_set_restart_reason(enum pon_restart_reason reason);
@@ -106,9 +103,7 @@ static inline int qpnp_pon_is_warm_reset(void)
 {
 	return -ENODEV;
 }
-#ifdef CONFIG_LGE_PM_SMPL_COUNTER
-static inline int qpnp_pon_read_poff_sts(void) { return -ENODEV; }
-#endif
+
 static inline int qpnp_pon_trigger_config(enum pon_trigger_source pon_src,
 							bool enable)
 {

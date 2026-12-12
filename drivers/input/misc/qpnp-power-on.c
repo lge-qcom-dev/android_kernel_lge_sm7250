@@ -813,48 +813,6 @@ int qpnp_pon_is_warm_reset(void)
 }
 EXPORT_SYMBOL(qpnp_pon_is_warm_reset);
 
-#ifdef CONFIG_LGE_PM_SMPL_COUNTER
-/**
- * qpnp_pon_read_poff_sts - Read PMIC power off reason.
- *
- * Returns >= 0 for power off reason index, < 0 for errors
- *
- */
-static int qpnp_pon_read_gen2_pon_off_reason(struct qpnp_pon *pon, u16 *reason,
-					int *reason_index_offset);
-int qpnp_pon_read_poff_sts(void)
-{
-	struct qpnp_pon *pon = sys_reset_dev;
-	int reason_index_offset = 0;
-	int index, rc;
-	u16 poff_sts = 0;
-	u8 buf[2];
-
-	if (!pon)
-		return -EPROBE_DEFER;
-
-	if (!is_pon_gen1(pon) && pon->subtype != PON_1REG) {
-		rc = qpnp_pon_read_gen2_pon_off_reason(pon, &poff_sts,
-						&reason_index_offset);
-		if (rc)
-			return rc;
-	} else {
-		rc = regmap_bulk_read(pon->regmap, QPNP_POFF_REASON1(pon),
-			buf, 2);
-		if (rc) {
-			dev_err(pon->dev, "Unable to read POFF_REASON regs rc:%d\n",
-				rc);
-			return  rc;
-		}
-		poff_sts = buf[0] | (buf[1] << 8);
-	}
-	index = ffs(poff_sts) - 1 + reason_index_offset;
-
-	return index;
-}
-EXPORT_SYMBOL(qpnp_pon_read_poff_sts);
-#endif
-
 /**
  * qpnp_pon_wd_config() - configure the watch dog behavior for warm reset
  * @enable: to enable or disable the PON watch dog

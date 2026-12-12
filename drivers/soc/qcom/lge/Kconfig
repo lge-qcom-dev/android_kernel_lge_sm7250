@@ -211,14 +211,6 @@ config LGE_RTC_START_YEAR
     help
       Set rtc start time offset
 
-config LGE_PM_SMPL_COUNTER
-	tristate "Support LGE SMPL COUNTER feature"
-	default n
-	depends on MACH_LGE
-	help
-	  Say y to enable smpl_cnt module, that count when
-	  booted by SMPL
-
 config LGE_DM_VERITY_RECOVERY
 	tristate "Support dm verity corrupt recovery"
 	default n
