@@ -197,28 +197,12 @@ config LGE_HANDLE_PANIC_RPMH_TIMEOUT
 	help
 	  LGE Crash Handler
 
-config LGE_BOOTLOADER_LOG
-	tristate "Support LGE bootloader log"
-	default n
-	depends on MACH_LGE
-	help
-	  LGE bootloader log
-
 config LGE_PSTORE_BACKUP
 	tristate "Support pstore backup"
 	default y
 	depends on MACH_LGE
 	help
 	  Ramoops region is backed up to pstore partition
-
-config LGE_BOOTLOADER_TIME_CHECKER
-	tristate "Supprt bootloader(LK, SBL) time"
-	default n
-	depends on MACH_LGE
-	help
-	  Check LK, SBL booting time at
-	  sys/module/lge_bootloader_time_checker/parameters/lk_time
-	  sys/module/lge_bootloader_time_checker/parameters/sbl_time
 
 config LGE_RTC_START_YEAR
     int "Set rtc start time offset"
