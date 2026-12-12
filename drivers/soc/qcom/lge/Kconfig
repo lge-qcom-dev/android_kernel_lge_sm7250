@@ -1,17 +1,57 @@
 config MACH_LGE
-    bool "Machine LGE"
-    help
-        Support for machine LGE.
+	bool "Machine LGE"
+	help
+		Support for machine LGE.
 
 menu "LGE Board Selection"
 
 config LGE_PM
-	tristate "KONA(SM7250) LGE POWER Feature"
+	tristate "KONA(SM8250) LGE POWER Feature"
 	depends on SPMI || MSM_SPMI
 	help
-	  Say Y here to enable support for KONA(SM7250)/PM7250 chip lge feature.
+	  Say Y here to enable support for KONA(SM8250)/PM8250 chip lge feature.
 	  Power Management, Battery charging, Battery Monitoring System
 	  with battery FET and battery gauge.
+
+config MACH_KONA_TIMELM
+	bool "KONA TIMELM"
+	depends on ARCH_KONA
+	select MACH_LGE
+	select LGE_DM_VERITY_RECOVERY
+	help
+		Support for the Qualcomm KONA(SM8250) TIMELM device.
+
+config MACH_KONA_TIMELM_LAO_COM
+	bool "KONA TIMELM_LAO_COM"
+	depends on ARCH_KONA
+	select MACH_LGE
+	select LGE_DM_VERITY_RECOVERY
+	help
+		Support for the Qualcomm KONA(SM8250) TIMELM_LAO_COM device.
+
+config MACH_KONA_TIMELM_LAO_LDU
+	bool "KONA TIMELM_LAO_LDU"
+	depends on ARCH_KONA
+	select MACH_LGE
+	select LGE_DM_VERITY_RECOVERY
+	help
+	Support for the Qualcomm KONA(SM8250) TIMELM_LAO_LDU device.
+
+config MACH_KONA_TIMELM_DCM_JP
+	bool "KONA TIMELM_DCM_JP"
+	depends on ARCH_KONA
+	select LGE_DM_VERITY_RECOVERY
+	select MACH_LGE
+	help
+		Support for the Qualcomm KONA(SM8250) TIMELM_DCM_JP device.
+
+config MACH_KONA_TIMELM_SB_JP
+	bool "KONA TIMELM_SB_JP"
+	depends on ARCH_KONA
+	select LGE_DM_VERITY_RECOVERY
+	select MACH_LGE
+	help
+		Support for the Qualcomm KONA(SM8250) TIMELM_SB_JP device.
 
 config MACH_LITO_CAYMANLM
     bool "LITO CAYMANLM"

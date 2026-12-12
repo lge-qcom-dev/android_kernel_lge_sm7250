@@ -48,6 +48,13 @@
 #ifdef CONFIG_MACH_LITO_WINGLM
 #define DISPLAY_LDO_ENABLED       0x6C
 #endif
+#ifdef CONFIG_LGE_HANDLE_PANIC_RPMH_TIMEOUT
+#define RPMH_TIMEOUT_STRING_ADDR  0x6C
+/* caution : do NOT exceed struct size to SHARED_IMEM_BOOT_SIZE
+ * struct boot_shared_imem_cookie_type
+ * boot_images/QcomPkg/XBLLoader/boot_shared_imem_cookie.h */
+#define RPMH_TIMEOUT_STRING_SIZE  20
+#endif
 
 #define RESTART_REASON      (msm_imem_base + RESTART_REASON_ADDR)
 #define CRASH_HANDLER_MAGIC (msm_imem_base + CRASH_HANDLER_MAGIC_ADDR)
@@ -58,6 +65,9 @@
 #define DISPLAY_LDO_ENABLED_ADDR (msm_imem_base + DISPLAY_LDO_ENABLED)
 #endif
 
+#ifdef CONFIG_LGE_HANDLE_PANIC_RPMH_TIMEOUT
+#define RPMH_TIMEOUT_ADDR   (msm_imem_base + RPMH_TIMEOUT_STRING_ADDR)
+#endif
 static void *msm_imem_base;
 static int dummy_arg;
 static int subsys_crash_magic;
@@ -107,18 +117,37 @@ void lge_set_display_ldo_enabled(unsigned int val)
 #endif
 
 #ifdef CONFIG_LGE_HANDLE_PANIC_RPMH_TIMEOUT
-static int rphm_timeout_panic = 0;
+static int rpmh_timeout_panic = 0;
 
-void lge_set_rphm_timeout_panic(void)
+void lge_set_rpmh_timeout_panic(const char* str)
 {
-	rphm_timeout_panic = 1;
+	int i;
+	size_t len;
+	char buf[RPMH_TIMEOUT_STRING_SIZE] = {0, };
+
+	if (str == NULL) return;
+
+	rpmh_timeout_panic = 1;
+
+	len = strlen(str);
+	if (len > RPMH_TIMEOUT_STRING_SIZE - 1) {
+		char* ptr = (char*)str;
+		ptr += (len - RPMH_TIMEOUT_STRING_SIZE + 1);
+		strncpy(buf, ptr, RPMH_TIMEOUT_STRING_SIZE - 1);
+	} else {
+		strncpy(buf, str, RPMH_TIMEOUT_STRING_SIZE -1);
+	}
+
+	for(i=0; i<RPMH_TIMEOUT_STRING_SIZE; i++) {
+		writeb_relaxed(buf[i], RPMH_TIMEOUT_ADDR+i);
+	}
 }
 #endif
 
 void lge_set_subsys_crash_reason(const char *name, int type)
 {
 	const char *subsys_name[] =
-		{ "adsp", "mba", "modem", "wcnss", "slpi", "venus", "cdsp", "esoc0"};
+		{ "adsp", "mba", "modem", "wcnss", "slpi", "venus", "cdsp", "esoc0", "wlan"};
 	int i = 0;
 
 	if (!name)
@@ -157,7 +186,7 @@ void lge_set_panic_reason(void)
 		return;
 	}
 
-	if (lge_get_download_mode() && rphm_timeout_panic) {
+	if (lge_get_download_mode() && rpmh_timeout_panic) {
 		lge_set_restart_reason(LGE_RB_MAGIC | LGE_ERR_KERN | LGE_ERR_KERN_RPMH_TIMEOUT);
 		return;
 	}
@@ -359,6 +388,15 @@ static int gen_modem_panic(const char *val, const struct kernel_param *kp)
 	return 0;
 }
 module_param_call(gen_modem_panic, gen_modem_panic, param_get_bool,
+		&dummy_arg, S_IWUSR | S_IRUGO | S_IWGRP);
+
+
+static int gen_wlan_panic(const char *val, const struct kernel_param *kp)
+{
+	subsystem_restart("wlan");
+	return 0;
+}
+module_param_call(gen_wlan_panic, gen_wlan_panic, param_get_bool,
 		&dummy_arg, S_IWUSR | S_IRUGO | S_IWGRP);
 
 static int gen_esoc0_panic(const char *val, const struct kernel_param *kp)

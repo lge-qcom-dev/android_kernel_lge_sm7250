@@ -29,38 +29,43 @@
 #if DIRECTIONAL_GPIO
 
 /* Total Number of GPIO's */
-#define SM7250_MAX_GPIO 146
+//#define SDM845_MAX_GPIO 150
+//#define SM8150_MAX_GPIO 175
+#define SM8250_MAX_GPIO 180
 
 enum gpio_dir {
-	STH,
 	WST,
-	EST,
+	STH,
+	NTH,
 };
-//sm8250 : referred from kona_groups[] in drivers/pinctrl/qcom/pinctrl-lito.c
-static const enum gpio_dir gpio_dir_map[SM7250_MAX_GPIO] = {
+//sm8250 : referred from kona_groups[] in drivers/pinctrl/qcom/pinctrl-kona.c
+static const enum gpio_dir gpio_dir_map[SM8250_MAX_GPIO] = {
 /*	 0    1    2    3    4    5    6    7    8    9            */
-	EST, EST, EST, EST, EST, EST, WST, WST, WST, WST, /* [000] */
-	WST, EST, EST, EST, EST, EST, EST, EST, EST, EST, /* [010] */
-	EST, EST, EST, EST, EST, EST, EST, EST, EST, EST, /* [020] */
-	EST, EST, EST, WST, EST, EST, EST, EST, EST, EST, /* [030] */
-	EST, EST, EST, EST, EST, EST, WST, WST, WST, WST, /* [040] */
-	WST, WST, WST, WST, WST, WST, WST, WST, WST, WST, /* [050] */
-	WST, WST, WST, WST, EST, EST, EST, EST, EST, EST, /* [060] */
-	WST, WST, WST, EST, WST, STH, STH, STH, STH, STH, /* [070] */
-	STH, STH, STH, WST, STH, STH, STH, EST, EST, EST, /* [080] */
-	STH, STH, STH, STH, STH, STH, STH, STH, STH, STH, /* [090] */
-	STH, STH, STH, STH, EST, EST, STH, EST, WST, WST, /* [100] */
-	EST, EST, WST, WST, WST, WST, WST, WST, WST, WST, /* [110] */
-	WST, WST, WST, WST, WST, WST, WST, WST, WST, WST, /* [120] */
-	WST, WST, WST, WST, WST, WST, WST, WST, WST, WST, /* [130] */
-	WST, WST, WST, WST, WST, WST,                     /* [140] */
+	STH, STH, STH, STH, NTH, NTH, NTH, NTH, NTH, NTH, /* [000] */
+	NTH, NTH, NTH, NTH, NTH, NTH, NTH, NTH, NTH, NTH, /* [010] */
+	NTH, NTH, NTH, NTH, STH, STH, STH, STH, NTH, NTH, /* [020] */
+	NTH, NTH, STH, STH, STH, STH, STH, STH, STH, STH, /* [030] */
+	STH, STH, STH, STH, STH, STH, STH, STH, STH, STH, /* [040] */
+	STH, STH, STH, STH, STH, STH, STH, STH, STH, STH, /* [050] */
+	STH, STH, STH, STH, STH, STH, NTH, NTH, NTH, STH, /* [060] */
+	STH, STH, STH, STH, STH, STH, STH, NTH, NTH, NTH, /* [070] */
+	NTH, NTH, NTH, NTH, NTH, STH, STH, STH, STH, STH, /* [080] */
+	STH, STH, NTH, NTH, NTH, NTH, NTH, NTH, NTH, NTH, /* [090] */
+	NTH, NTH, NTH, NTH, NTH, NTH, NTH, NTH, NTH, NTH, /* [100] */
+	NTH, NTH, NTH, NTH, NTH, NTH, NTH, NTH, NTH, NTH, /* [110] */
+	NTH, NTH, NTH, NTH, NTH, STH, STH, STH, STH, STH, /* [120] */
+	STH, STH, STH, WST, WST, WST, WST, WST, WST, WST, /* [130] */
+	WST, WST, WST, WST, WST, WST, WST, WST, WST, WST, /* [140] */
+	WST, WST, WST, WST, WST, WST, WST, WST, WST, WST, /* [150] */
+	WST, WST, WST, WST, WST, WST, WST, WST, WST, WST, /* [160] */
+	WST, WST, WST, WST, WST, WST, WST, WST, WST, WST, /* [170] */
 };
 
-/* SM7250 TLMM base from 0x0F100000 */
+/* SM8250 TLMM base from 0x0F100000 */
 static const char gpio_base_offset[] = {
-	0, /* TLMM_SOUTH,  idx 0 of gpio_dir  */
-	4, /* TLMM_WEST, idx 1 of gpio dir */
-	8, /* TLMM_EAST, idx 2 of gpio_dir */
+	0, /* TLMM_WEST,  idx 0 of gpio_dir  */
+	4, /* TLMM_SOUTH, idx 1 of gpio dir */
+	8, /* TLMM_NORTH, idx 2 of gpio_dir  */
 };
 
 #define GPIO_CONFIG(tlmm, gpio)        ( (tlmm->base  \
