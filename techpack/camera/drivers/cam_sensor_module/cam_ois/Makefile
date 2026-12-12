@@ -16,4 +16,5 @@ obj-$(CONFIG_MACH_LITO_CAYMANLM) += lgit_onsemi/lgit_s5kgw1_onsemi_ois.o
 obj-$(CONFIG_MACH_LITO_ACELM) += lgit_onsemi/lgit_s5kgw1_onsemi_ois.o
 obj-$(CONFIG_MACH_LAGOON_ACEXLM) += lgit_onsemi/lgit_s5kgw1_onsemi_ois.o
 obj-$(CONFIG_MACH_LITO_WINGLM) += lgit_onsemi/lgit_s5kgw1_onsemi_ois.o
+obj-$(CONFIG_MACH_KONA_TIMELM) += lgit_onsemi/lgit_s5kgw1_onsemi_ois.o
 obj-$(CONFIG_MACH_LAGOON_SMASHJLM) += sunny_onsemi/sunny_imx363_onsemi_ois.o sunny_onsemi/PhoneUpdate.o sunny_onsemi/OisCmd.o

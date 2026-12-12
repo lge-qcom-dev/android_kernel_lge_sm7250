@@ -11,7 +11,7 @@
 #include "cam_res_mgr_api.h"
 #include "cam_common_util.h"
 #include "cam_packet_util.h"
-#if defined(CONFIG_MACH_LITO_CAYMANLM) || defined(CONFIG_MACH_LITO_WINGLM)
+#if defined(CONFIG_MACH_LITO_CAYMANLM) || defined(CONFIG_MACH_LITO_WINGLM) || defined(CONFIG_MACH_KONA_TIMELM)
 #include <soc/qcom/lge/lge_regulator_mode_change.h>
 #endif
 
@@ -660,7 +660,7 @@ int cam_flash_off(struct cam_flash_ctrl *flash_ctrl)
 		return -EINVAL;
 	}
 
-#if defined(CONFIG_MACH_LITO_CAYMANLM) || defined(CONFIG_MACH_LITO_WINGLM)
+#if defined(CONFIG_MACH_LITO_CAYMANLM) || defined(CONFIG_MACH_LITO_WINGLM) || defined(CONFIG_MACH_KONA_TIMELM)
 		if (isEnable == true)
 		{
 			CAM_INFO(CAM_FLASH, "bob_mode_disable");
@@ -725,7 +725,7 @@ static int cam_flash_high(
 		return -EINVAL;
 	}
 
-#if defined(CONFIG_MACH_LITO_CAYMANLM) || defined(CONFIG_MACH_LITO_WINGLM)
+#if defined(CONFIG_MACH_LITO_CAYMANLM) || defined(CONFIG_MACH_LITO_WINGLM) || defined(CONFIG_MACH_KONA_TIMELM)
 		if (isEnable == false)
 		{
 			CAM_INFO(CAM_FLASH, "bob_mode_enable");
@@ -2121,7 +2121,7 @@ void cam_flash_shutdown(struct cam_flash_ctrl *fctrl)
 	if (fctrl->flash_state == CAM_FLASH_STATE_INIT)
 		return;
 
-#if defined(CONFIG_MACH_LITO_CAYMANLM) || defined(CONFIG_MACH_LITO_WINGLM)
+#if defined(CONFIG_MACH_LITO_CAYMANLM) || defined(CONFIG_MACH_LITO_WINGLM) || defined(CONFIG_MACH_KONA_TIMELM)
 		if (isEnable == true)
 		{
 			CAM_INFO(CAM_FLASH, "bob_mode_disable");

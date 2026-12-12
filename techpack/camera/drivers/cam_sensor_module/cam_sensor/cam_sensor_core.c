@@ -13,7 +13,7 @@
 #include "cam_common_util.h"
 #include "cam_packet_util.h"
 
-#ifdef CONFIG_MACH_LITO_WINGLM
+#if defined(CONFIG_MACH_LITO_WINGLM) || defined(CONFIG_MACH_KONA_TIMELM)
 #include <soc/qcom/lge/board_lge.h>
 #endif
 
@@ -776,6 +776,13 @@ int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 	CAM_ERR(CAM_SENSOR, "read id: 0x%x expected id 0x%x:",
 		chipid, slave_info->sensor_id);
 
+#ifdef CONFIG_MACH_KONA_TIMELM
+	if (!lge_get_qemmode_boot() && slave_info->sensor_id == 0x6d) {
+		if(chipid != 0x6d)
+			CAM_ERR(CAM_SENSOR, "failed to read sensor id!. read id: 0x%x", chipid);
+		rc = 0;
+	}
+#else
 #ifndef CONFIG_MACH_LITO_WINGLM
 	if (cam_sensor_id_by_mask(s_ctrl, chipid) != slave_info->sensor_id) {
 		CAM_WARN(CAM_SENSOR, "read id: 0x%x expected id 0x%x:",
@@ -792,6 +799,7 @@ int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 			rc = 0;
 		}
 	}
+#endif
 #endif
 
 	return rc;

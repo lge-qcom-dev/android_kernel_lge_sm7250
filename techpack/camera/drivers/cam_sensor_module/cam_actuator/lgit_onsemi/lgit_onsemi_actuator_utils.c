@@ -12,7 +12,7 @@
 #define REG_ADDR_SOC_0 0xF01A
 #define REG_ADDR_SOC_1 (0x3)
 #define REG_ADDR_SOC_3 (0x3)
-#elif defined(CONFIG_MACH_LITO_WINGLM)
+#elif defined(CONFIG_MACH_LITO_WINGLM) || defined(CONFIG_MACH_KONA_TIMELM)
 #define REG_ADDR_SOC_0 (0x84)
 #define REG_ADDR_SOC_1 (0x3)
 #define REG_ADDR_SOC_3 (0x84)
