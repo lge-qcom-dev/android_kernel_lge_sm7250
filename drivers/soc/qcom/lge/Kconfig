@@ -292,13 +292,6 @@ config LGE_MME_DRV
         help
           Say 'y' here to enable Wireless Magnetic Communication driver for LG pay
 
-config LGE_POWEROFF_TIMEOUT
-	bool "Support shutdown and reboot timeout"
-	depends on MACH_LGE
-	default y
-	help
-	  Say 'y" here to include support for shutdown and reboot timeout.
-
 endmenu
 
 menu "LGE QFPROM Values"

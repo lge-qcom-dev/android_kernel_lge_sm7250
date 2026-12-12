@@ -74,14 +74,6 @@ static int download_mode = 0;
 static int download_mode = 1;
 #endif
 static struct kobject dload_kobj;
-#ifdef CONFIG_LGE_POWEROFF_TIMEOUT
-#define LGE_REBOOT_CMD_SIZE 32
-struct lge_poweroff_timeout_struct {
-   enum reboot_mode reboot_mode;
-   char reboot_cmd[LGE_REBOOT_CMD_SIZE];
-   struct hrtimer poweroff_timer;
-};
-#endif
 
 static int in_panic;
 static int dload_type = SCM_DLOAD_FULLDUMP;
@@ -850,108 +842,6 @@ static int __init lge_crash_handler(char *status)
 __setup("lge.crash_handler=", lge_crash_handler);
 #endif
 
-#ifdef CONFIG_LGE_POWEROFF_TIMEOUT
-static enum hrtimer_restart lge_poweroff_timeout_handler(struct hrtimer *timer)
-{
-	/* Disable interrupts first */
-	local_irq_disable();
-	smp_send_stop();
-
-	pr_emerg("poweroff timeout expired. forced power off.\n");
-
-	if (lge_get_download_mode() == true) {
-		BUG();
-	}
-	else {
-		do_msm_poweroff();
-	}
-
-	return HRTIMER_NORESTART;
-}
-
-static enum hrtimer_restart lge_reboot_timeout_handler(struct hrtimer *timer)
-{
-	struct lge_poweroff_timeout_struct *reboot_timeout;
-
-	/* Disable interrupts first */
-	local_irq_disable();
-	smp_send_stop();
-
-	reboot_timeout = container_of(timer, struct lge_poweroff_timeout_struct, poweroff_timer);
-
-	pr_emerg("reboot timeout expired. forced reboot with cmd %s.\n", reboot_timeout->reboot_cmd);
-
-	if (lge_get_download_mode() == true) {
-		BUG();
-	}
-	else {
-		do_msm_restart(reboot_timeout->reboot_mode, reboot_timeout->reboot_cmd);
-	}
-
-	return HRTIMER_NORESTART;
-}
-
-static void do_msm_poweroff_timeout(void)
-{
-	static struct lge_poweroff_timeout_struct lge_poweroff_timeout;
-	u64 timeout_ms;
-
-	if (lge_get_download_mode() == true) {
-		timeout_ms = 120*1000; // forbid false positive, for debugging
-	} else {
-		timeout_ms = 60*1000; // smooth action for customer
-	}
-
-	if (lge_poweroff_timeout.poweroff_timer.function == NULL) {
-		hrtimer_init(&lge_poweroff_timeout.poweroff_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-		lge_poweroff_timeout.poweroff_timer.function = lge_poweroff_timeout_handler;
-		hrtimer_start(&lge_poweroff_timeout.poweroff_timer, ms_to_ktime(timeout_ms), HRTIMER_MODE_REL);
-		pr_info("%s : %dsec \n", __func__, (timeout_ms / 1000));
-	}
-	else {
-		pr_info("duplicated %s, ignored\n", __func__);
-	}
-}
-
-static void do_msm_restart_timeout(enum reboot_mode reboot_mode, const char *cmd)
-{
-	static struct lge_poweroff_timeout_struct lge_reboot_timeout;
-	u64 timeout_ms;
-
-	if (lge_get_download_mode() == true) {
-		timeout_ms = 120*1000; // forbid false positive & for debugging
-	} else {
-		timeout_ms = 60*1000; // smooth action for customer
-	}
-
-	if (lge_reboot_timeout.poweroff_timer.function == NULL) {
-	   hrtimer_init(&lge_reboot_timeout.poweroff_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	   lge_reboot_timeout.poweroff_timer.function = lge_reboot_timeout_handler;
-
-	   if ((cmd != NULL && cmd[0] != '\0')) {
-		  pr_info("%s %d %s : %dsec\n", __func__, reboot_mode, cmd, (timeout_ms / 1000));
-		  strlcpy(lge_reboot_timeout.reboot_cmd, cmd, LGE_REBOOT_CMD_SIZE);
-	   }
-	   else {
-		  pr_info("%s %d : %dsec\n", __func__, reboot_mode, (timeout_ms / 1000));
-	   }
-	   hrtimer_start(&lge_reboot_timeout.poweroff_timer, ms_to_ktime(timeout_ms), HRTIMER_MODE_REL);
-	}
-	else {
-	   pr_info("duplicated %s, ignored\n", __func__);
-	}
-
-#ifdef CONFIG_LGE_HANDLE_PANIC
-	if (lge_get_download_mode() == true) {
-		if (lge_get_force_reboot_crash() || lge_get_retrycount()) {
-			pr_err("%s: force crash retrycount: %d\n", __func__, lge_get_retrycount());
-			BUG();
-		}
-	}
-#endif
-}
-#endif
-
 static int msm_restart_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -996,11 +886,6 @@ static int msm_restart_probe(struct platform_device *pdev)
 
 	pm_power_off = do_msm_poweroff;
 	arm_pm_restart = do_msm_restart;
-
-#ifdef CONFIG_LGE_POWEROFF_TIMEOUT
-	pm_power_off_timeout = do_msm_poweroff_timeout;
-	arm_pm_restart_timeout = do_msm_restart_timeout;
-#endif
 
 	if (scm_is_call_available(SCM_SVC_PWR, SCM_IO_DISABLE_PMIC_ARBITER) > 0)
 		scm_pmic_arbiter_disable_supported = true;
