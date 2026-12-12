@@ -211,14 +211,6 @@ config LGE_RTC_START_YEAR
     help
       Set rtc start time offset
 
-config LGE_QSDL_SUPPORT
-	tristate "Support for Quality Statistics Data Logging"
-	default n
-	depends on MACH_LGE
-	help
-	  QSDL is a feature which notify infomation for quality statistics
-	  data logging of device.
-
 config LGE_PM_SMPL_COUNTER
 	tristate "Support LGE SMPL COUNTER feature"
 	default n
