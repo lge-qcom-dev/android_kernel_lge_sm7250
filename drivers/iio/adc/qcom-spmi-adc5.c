@@ -946,6 +946,10 @@ static const struct adc_channels adc_chans_pmic5[ADC_MAX_CHANNEL] = {
 					SCALE_HW_CALIB_THERM_100K_PULLUP)
 	[ADC_GPIO4_PU2]	= ADC_CHAN_TEMP("gpio4_pu2", 1,
 					SCALE_HW_CALIB_THERM_100K_PULLUP)
+#ifdef CONFIG_LGE_DUAL_SCREEN
+	[ADC_GPIO4_PU3] = ADC_CHAN_VOLT("gpio4_pu3", 1,
+					SCALE_HW_CALIB_DEFAULT)
+#endif
 };
 
 static const struct adc_channels adc7_chans_pmic[ADC_MAX_CHANNEL] = {

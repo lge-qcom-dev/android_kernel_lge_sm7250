@@ -30,7 +30,7 @@ subdir-y += synaptics
 subdir-y += ti
 subdir-y += xilinx
 subdir-y += zte
-
+endif
 
 else
         subdir-y += vendor

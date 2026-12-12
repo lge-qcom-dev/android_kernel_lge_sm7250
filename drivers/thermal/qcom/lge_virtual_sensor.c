@@ -21,6 +21,8 @@
 #include "lge_virtual_sensor_acexlm.h"
 #elif defined(CONFIG_MACH_LAGOON_SMASHJLM)
 #include "lge_virtual_sensor_smashjlm.h"
+#elif defined(CONFIG_MACH_KONA_TIMELM)
+#include "lge_virtual_sensor_timelm.h"
 #else
 #include "lge_virtual_sensor_default.h"
 #endif

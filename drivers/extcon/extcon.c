@@ -1214,7 +1214,12 @@ int extcon_dev_register(struct extcon_dev *edev)
 	edev->dev.release = extcon_dev_release;
 
 #ifdef CONFIG_MACH_LGE
-	edev->name = edev->name ? edev->name : dev_name(edev->dev.parent);
+	if (edev->name != NULL &&
+		(!strcmp(edev->name, "h2w") || !strcmp(edev->name, "sar_backoff") || !strcmp(edev->name, "ram_status") || !strcmp(edev->name, "voc_mute_status")|| !strcmp(edev->name, "voice_bokeh_status"))
+	   )
+		dev_err(&edev->dev, "skip assign edev->dev.parent\n");
+	else
+		edev->name = dev_name(edev->dev.parent);
 #else
 	edev->name = dev_name(edev->dev.parent);
 #endif

@@ -61,6 +61,7 @@ config NFC_PORT100
 #source "drivers/nfc/st95hf/Kconfig"
 #source "drivers/nfc/sn-nci/Kconfig"
 source "drivers/nfc/pn553/Kconfig"
+source "drivers/nfc/cxd22xx/Kconfig"
 source "drivers/nfc/sn100x/Kconfig"
 source "drivers/nfc/p73-spi/Kconfig"
 source "drivers/nfc/lge/Kconfig"
