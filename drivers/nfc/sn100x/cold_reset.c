@@ -23,10 +23,9 @@
 #include <linux/jiffies.h>
 #include <linux/delay.h>
 #include <linux/spinlock.h>
-#include <linux/version.h>
-#include <linux/fs.h>
 #define LGE_NFC_FIX
 #ifdef LGE_NFC_FIX
+#include <linux/fs.h>
 #include <linux/fcntl.h>
 #include <linux/nfc/sn100x_lge.h>
 #include <linux/nfc/cold_reset.h>
@@ -50,46 +49,35 @@
 #define IS_COLD_RESET_ALLOWED(flags, src)  (!IS_COLD_RESET_REQ_IN_PROGRESS(flags)    \
                 && (!IS_RESET_PROTECTION_ENABLED(flags) || src == ESE_COLD_RESET_SOURCE_SPI))
 
-#define IS_COLD_RESET_ALLOWED_NFC(flags, src)  ((IS_RESET_PROTECTION_ENABLED(flags) \
-      && src == ESE_COLD_RESET_SOURCE_NFC))
-
 static struct pn544_dev *pn544_dev;
 struct mutex        ese_cold_reset_sync_mutex;
 struct mutex        nci_send_cmd_mutex;
-bool is_force_reset_allowed = false;
 
 extern ssize_t pn544_dev_read(struct file *filp, char __user *buf,
         size_t count, loff_t *offset);
-int do_reset_protection(bool type);
+
 static int8_t prop_nci_rsp[NCI_PROP_RST_RSP_SIZE];
 static struct timer_list ese_cold_reset_timer;
 static struct completion prop_cmd_resp_sema;
 static struct completion ese_cold_reset_sema;
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4,14,0)
-static void ese_cold_reset_gaurd_timer_callback(unsigned long data);
+#ifdef LGE_NFC_FIX
+static void ese_cold_reset_gaurd_timer_callback(struct timer_list * data);
 #else
-static void ese_cold_reset_gaurd_timer_callback(struct timer_list *unused);
+static void ese_cold_reset_gaurd_timer_callback(unsigned long data);
 #endif
 static long start_ese_cold_reset_guard_timer(void);
 
 extern struct pn544_dev * get_nfcc_dev_data(void);
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4,14,0)
+#ifdef LGE_NFC_FIX
+static void ese_cold_reset_gaurd_timer_callback(struct timer_list * data )
+#else
 static void ese_cold_reset_gaurd_timer_callback(unsigned long data)
+#endif
 {
     (void)data;
-#else
-static void ese_cold_reset_gaurd_timer_callback(struct timer_list *unused)
-{
-#endif
     pr_info("%s: Enter\n",__func__);
-#ifdef LGE_NFC_FIX // NFC-10224
-    if (pn544_dev == NULL) {
-        pr_err("%s: pn544_dev is null!\n", __func__);
-        return;
-    }
-#endif
     pn544_dev->state_flags &= ~MASK_ESE_COLD_RESET_GUARD_TIMER;
     return;
 }
@@ -104,29 +92,18 @@ static long start_ese_cold_reset_guard_timer(void)
         /* delete timer if already pending */
         del_timer(&ese_cold_reset_timer);
     }
-#ifdef LGE_NFC_FIX // NFC-10224
-    if (pn544_dev == NULL) {
-        pr_err("%s: pn544_dev is null!\n", __func__);
-        return ret;
-    }
-#endif
     pn544_dev->state_flags |= MASK_ESE_COLD_RESET_GUARD_TIMER;
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4,14,0)
+#ifdef LGE_NFC_FIX
+    timer_setup( &ese_cold_reset_timer, ese_cold_reset_gaurd_timer_callback, 0 );
+#else
     init_timer(&ese_cold_reset_timer);
     setup_timer( &ese_cold_reset_timer, ese_cold_reset_gaurd_timer_callback, 0 );
-#else
-    timer_setup(&ese_cold_reset_timer, ese_cold_reset_gaurd_timer_callback, 0);
 #endif
     ret = mod_timer(&ese_cold_reset_timer, jiffies + msecs_to_jiffies(ESE_COLD_RESET_GUARD_TIME));
     if (ret)
       printk( KERN_INFO "%s: Error in mod_timer\n",__func__);
     return ret;
 }
-
-void set_force_reset(bool value) {
-    is_force_reset_allowed = value;
-}
-
 void ese_reset_resource_init(void) {
     mutex_init(&ese_cold_reset_sync_mutex);
     mutex_init(&nci_send_cmd_mutex);
@@ -140,13 +117,6 @@ void rcv_prop_resp_status(const char * const buf)
     int ret = -1;
     char* tmp = NULL;
     size_t rcount = 0;
-
-#ifdef LGE_NFC_FIX // NFC-10224
-    if (pn544_dev == NULL) {
-        pr_err("%s: pn544_dev is null!\n", __func__);
-        return;
-    }
-#endif
     memset(&prop_nci_rsp, 0, sizeof(prop_nci_rsp));
     memcpy(prop_nci_rsp, buf, 3);
     rcount = (size_t)prop_nci_rsp[2];
@@ -187,17 +157,10 @@ void rcv_prop_resp_status(const char * const buf)
 static int send_nci_transceive(uint8_t *prop_cmd, size_t prop_cmd_size) {
     int ret = 0;
     unsigned int loop=0x03;
+
     struct file filp ={{{NULL}}};
-    int retry = 1;
 
     pr_info("%s: Enter", __func__);
-
-#ifdef LGE_NFC_FIX // NFC-10224
-    if (pn544_dev == NULL) {
-        pr_err("%s: pn544_dev is null!\n", __func__);
-        return -EPERM;
-    }
-#endif
 
     filp.private_data = pn544_dev;
     if(pn544_dev->state_flags & P544_FLAG_FW_DNLD) {
@@ -220,26 +183,21 @@ static int send_nci_transceive(uint8_t *prop_cmd, size_t prop_cmd_size) {
       mutex_unlock(&nci_send_cmd_mutex);
       return -EREMOTEIO;
     }
+    pr_info("%s: NxpNciX: %d > %02X%02X%02X \n", __func__, ret,prop_cmd[0],
+            prop_cmd[1],prop_cmd[2]);
     ret = 0x00;
-
-    do {
-      if(pn544_dev->state_flags & P544_FLAG_NFC_ON)/* NFC_ON */ {
-        /* Read is pending from the NFC service which will complete the prop_cmd_resp_sema */
-        if(wait_for_completion_timeout(&prop_cmd_resp_sema,
-            msecs_to_jiffies(NCI_CMD_RSP_TIMEOUT)) == 0){
-          pr_err("%s: Timeout", __func__);
-          ret = prop_nci_rsp[3] = -EAGAIN; // Failure case
-        }
-      } else { /* NFC_OFF */
-        /* call the pn544_dev_read() */
-        filp.f_flags &= ~O_NONBLOCK;
-        ret = pn544_dev_read(&filp, NULL,3, 0);
-        if(!ret)
-          break;
-        usleep_range(3500, 4000);
+    if(pn544_dev->state_flags & P544_FLAG_NFC_ON)/* NFC_ON */ {
+      /* Read is pending from the NFC service which will complete the prop_cmd_resp_sema */
+      if(wait_for_completion_timeout(&prop_cmd_resp_sema,
+          msecs_to_jiffies(NCI_CMD_RSP_TIMEOUT)) == 0){
+        pr_err("%s: Timeout", __func__);
+        ret = prop_nci_rsp[3] = -EAGAIN; // Failure case
       }
-    } while((retry-- >= 0) && ret == -ERESTARTSYS);
-
+    } else { /* NFC_OFF */
+      /* call the pn544_dev_read() */
+      filp.f_flags &= ~O_NONBLOCK;
+      ret = pn544_dev_read(&filp, NULL,3, 0);
+    }
     mutex_unlock(&nci_send_cmd_mutex);
     if(0x00 == ret && prop_nci_rsp[3])
         ret = -1 * prop_nci_rsp[3];
@@ -270,19 +228,12 @@ static int send_nci_transceive(uint8_t *prop_cmd, size_t prop_cmd_size) {
  *                      < 2. mod_timer(): invalid arg is passed>
  *    -EREMOTEIO(-121): < Reset cmd write failure over I2C >
  *    -ECANCELED(-125): < FW DWNLD is going on so driver canceled operation >
- *    -ERESTARTSYS(-512): < Userspace process is restarted during read operation >
+
  *****************************************************************************/
 int do_reset_protection(bool type) {
     int ret = 0;
     uint8_t prop_cmd[] = {0x2F, 0x1F, 0x01, 0x00};
     pn544_dev = get_nfcc_dev_data();
-
-#ifdef LGE_NFC_FIX // NFC-10224
-    if (pn544_dev == NULL) {
-        pr_err("%s: pn544_dev is null!\n", __func__);
-        return -EPERM;
-    }
-#endif
 
     pr_info("%s: Enter cmd type: %d", __func__, type);
 
@@ -295,8 +246,6 @@ int do_reset_protection(bool type) {
         return ret;
       }
     }
-    pr_info("%s: NxpNciX: %d > %02X%02X%02X%02X \n", __func__, ret,prop_cmd[0],
-             prop_cmd[1],prop_cmd[2],prop_cmd[3]);
 
     ret = send_nci_transceive(prop_cmd, sizeof(prop_cmd));
     if(ret) {
@@ -321,7 +270,7 @@ EXPORT_SYMBOL(do_reset_protection);
  *
  * Returns     :
  *     0           :    OK             < Success case >
- *    -EPERM(-1)   :    REJECTED       < Guard timer running>
+ *    -EPERM(-1)   :    REJECTED       < NFCC rejects the cold reset cmd>
  *    -3           :    FAILED         < NFCC responds to cold reset cmd>
  *    -EIO(-5)     :    SYNTAX_ERROR   < NFCC cmd framing is wrong >
  *    -6           :    SEMANTIC_ERROR < NFCC rsp to cold reset cmd >
@@ -329,17 +278,15 @@ EXPORT_SYMBOL(do_reset_protection);
  *    -EAGAIN(-11) :    < 1. mod_timer(): temp error during kernel alloc >
  *                      < 2. No rsp received from NFCC for cold reset cmd >
  *    -ENOMEM(-12) :    < mod_timer(): failed to allocate memory >
- *    -EBUSY(-16)  :    < eSE busy, in updater mode>
  *    -EINVAL(-22) :    < 1. cold rst req is received from unknown source >
  *                      < 2. mod_timer(): invalid arg is passed>
  *    -EREMOTEIO(-121): < Reset cmd write failure over I2C >
  *    -ECANCELED(-125): < FW DWNLD is going on so driver canceled operation >
- *    -ERESTARTSYS(-512): < Userspace process is restarted during read operation >
+ *
  *****************************************************************************/
 int ese_cold_reset(ese_cold_reset_origin_t src)
 {
     int ret = 0;
-    bool status = false;
     uint8_t ese_cld_reset[] = {0x2F, 0x1E, 0x00};
 
     pr_info("%s: Enter origin:%d", __func__, src);
@@ -354,18 +301,8 @@ int ese_cold_reset(ese_cold_reset_origin_t src)
       return -EINVAL;
     }
     pn544_dev = get_nfcc_dev_data();
-#ifdef LGE_NFC_FIX // NFC-10224
-    if (pn544_dev == NULL) {
-        pr_err("%s: pn544_dev is null!\n", __func__);
-        return -EPERM;
-    }
-#endif
     mutex_lock(&ese_cold_reset_sync_mutex);
-    if(is_force_reset_allowed)
-      status = IS_COLD_RESET_ALLOWED_NFC(pn544_dev->state_flags, src);
-    else
-      status = IS_COLD_RESET_ALLOWED(pn544_dev->state_flags, src);
-    if(status) {
+    if(IS_COLD_RESET_ALLOWED(pn544_dev->state_flags, src)) {
       ret = start_ese_cold_reset_guard_timer();
       if(ret) {
         mutex_unlock(&ese_cold_reset_sync_mutex);
@@ -373,8 +310,6 @@ int ese_cold_reset(ese_cold_reset_origin_t src)
       }
       pn544_dev->state_flags |= src << ESE_COLD_RESET_ORIGIN_FLAGS_POS;
       init_completion(&ese_cold_reset_sema);
-      pr_info("%s: NxpNciX: %d > %02X%02X%02X \n", __func__, ret,ese_cld_reset[0],
-              ese_cld_reset[1],ese_cld_reset[2]);
       ret = send_nci_transceive(ese_cld_reset, sizeof(ese_cld_reset));
       if(ret) {
         pn544_dev->state_flags &= ~(MASK_ESE_COLD_RESET | MASK_ESE_COLD_RESET_GUARD_TIMER);
@@ -386,18 +321,6 @@ int ese_cold_reset(ese_cold_reset_origin_t src)
           msecs_to_jiffies(ESE_COLD_RESET_REBOOT_GUARD_TIME)) == 0){
         pr_info("%s: guard Timeout", __func__);
       }
-    } else {
-        if(IS_RESET_PROTECTION_ENABLED(pn544_dev->state_flags)) {
-          pr_err("%s :  Not allowed resource busy \n", __func__);
-          ret = -EBUSY;
-        }
-        else if(IS_COLD_RESET_REQ_IN_PROGRESS(pn544_dev->state_flags)) {
-          pr_err("%s :  Operation not permitted \n", __func__);
-          ret = -EPERM;
-        }
-        else {
-          /*No Action required*/
-        }
     }
     pn544_dev->state_flags &= ~(src << ESE_COLD_RESET_ORIGIN_FLAGS_POS);
     mutex_unlock(&ese_cold_reset_sync_mutex);
