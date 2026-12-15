@@ -14,10 +14,8 @@
 
 extern void bob_mode_enable(void);
 extern void bob_mode_disable(void);
-#if defined(CONFIG_MACH_KONA_TIMELM) || defined(CONFIG_MACH_LITO_CAYMANLM) || defined(CONFIG_MACH_LITO_WINGLM)
+#ifdef CONFIG_MACH_KONA_TIMELM
 bool isEnable;
 #endif
 
-
 #endif
-
