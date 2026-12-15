@@ -18,14 +18,18 @@
 #include <linux/slab.h>
 #include <linux/gpio.h>
 #include <linux/of_gpio.h>
+#include <video/mipi_display.h>
 
-#include "lge_cover_panel.h"
+#include "dsi_panel.h"
+#include "dsi_ctrl_hw.h"
+#include "lge_dsi_panel_cover.h"
 #include "lge_cover_ctrl.h"
 #include "../dp/lge_dp_def.h"
 
 extern struct lge_dp_display *get_lge_dp(void);
 
-void lge_cover_create_sysfs(void) {
+void lge_cover_create_sysfs(struct dsi_panel *panel)
+{
 	static struct class *class_panel_cover = NULL;
 	static struct device *panel_cover_ctrl_sysfs_dev = NULL;
 	struct lge_dp_display *lge_dp;

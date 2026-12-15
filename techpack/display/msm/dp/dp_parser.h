@@ -237,10 +237,6 @@ struct dp_parser {
 	u32 mst_fixed_port[MAX_DP_MST_STREAMS];
 #ifdef CONFIG_LGE_DISPLAY_COMMON
 	bool lge_dp_use;
-	bool lge_dp_sel_inverse;
-#ifdef CONFIG_LGE_DUAL_SCREEN
-	bool lge_dp_aux_sel_inverse;
-#endif
 #endif
 
 	const char *display_type;

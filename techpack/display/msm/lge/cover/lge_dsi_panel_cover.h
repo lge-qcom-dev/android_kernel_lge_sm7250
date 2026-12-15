@@ -3,5 +3,4 @@
 
 #include <linux/extcon.h>
 
-extern void lge_cover_create_sysfs(void);
 #endif //_H_LGE_DSI_PANEL_COVER_
