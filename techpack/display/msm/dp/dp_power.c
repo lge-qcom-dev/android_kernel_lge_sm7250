@@ -471,7 +471,7 @@ static int dp_power_config_gpios(struct dp_power_private *power, bool flip,
 
 		dp_power_set_gpio(power, flip);
 	} else {
-#if defined(CONFIG_LGE_DUAL_SCREEN)
+#if defined (CONFIG_LGE_DUAL_SCREEN)
 		config = mp->gpio_config;
 		for (i = 0; i < mp->num_gpio; i++) {
 			if (gpio_is_valid(config->gpio)) {

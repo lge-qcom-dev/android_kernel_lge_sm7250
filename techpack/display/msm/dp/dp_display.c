@@ -378,7 +378,12 @@ static void dp_display_check_source_hdcp_caps(struct dp_display_private *dp)
 				ops->feature_supported(fd))
 			dp->hdcp.source_cap |= dev->ver;
 
-#if defined(CONFIG_LGE_DUAL_SCREEN)
+#if defined(CONFIG_MACH_KONA_TIMELM)
+		if (i >= HDCP_VERSION_1X) {
+			DP_INFO("Limit HDCP version 1X for TIME\n");
+			break;
+		}
+#elif defined(CONFIG_LGE_DUAL_SCREEN)
 		if (is_ds_connected()) {
 			if (i >= HDCP_VERSION_1X) {
 				DP_INFO("Limit HDCP version 1X for DS\n");
@@ -2764,11 +2769,13 @@ static void dp_display_convert_to_dp_mode(struct dp_display *dp_display,
 	if (free_dsc_blks >= required_dsc_blks)
 		dp_mode->capabilities |= DP_PANEL_CAPS_DSC;
 
+#if !defined(CONFIG_MACH_KONA_TIMELM)
 	if (dp_mode->capabilities & DP_PANEL_CAPS_DSC)
 		DP_DEBUG("in_use:%d, max:%d, free:%d, req:%d, caps:0x%x, width:%d\n",
 			dp->tot_dsc_blks_in_use, dp->parser->max_dp_dsc_blks,
 			free_dsc_blks, required_dsc_blks, dp_mode->capabilities,
 			dp->parser->max_dp_dsc_input_width_pixs);
+#endif
 
 	dp_panel->convert_to_dp_mode(dp_panel, drm_mode, dp_mode);
 }
@@ -3677,6 +3684,11 @@ int dp_display_send_id_event(struct lge_dp_display *lge_dp)
 	if (!dev) {
 		pr_err("dev not set\n");
 		return -EINVAL;
+	}
+
+	if (IS_ERR_OR_NULL(dp->wq)) {
+		DP_ERR("dp is not ready\n");
+		return -EPERM;
 	}
 
 	snprintf(id, HPD_STRING_SIZE, "vidpid_=%08u", lge_dp->vid_pid);

@@ -66,6 +66,14 @@ ifeq ($(CONFIG_MACH_LAGOON_ACEXLM), y)
 LINUXINCLUDE    += -include $(srctree)/techpack/display/config/acexlm_saipdispconf.h
 endif
 
+ifeq ($(CONFIG_MACH_KONA_TIMELM), y)
+include $(srctree)/techpack/display/config/timelmdisp.conf
+endif
+
+ifeq ($(CONFIG_MACH_KONA_TIMELM), y)
+LINUXINCLUDE    += -include $(srctree)/techpack/display/config/timelmdispconf.h
+endif
+
 obj-$(CONFIG_DRM_MSM) += msm/
 obj-$(CONFIG_MSM_SDE_ROTATOR) += rotator/
 obj-$(CONFIG_QCOM_MDSS_PLL) += pll/
