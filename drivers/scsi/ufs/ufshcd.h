@@ -76,9 +76,6 @@
 
 #include "ufs.h"
 #include "ufshci.h"
-#if defined(CONFIG_UFSFEATURE)
-#include "ufsfeature.h"
-#endif
 
 #define UFSHCD "ufshcd"
 #define UFSHCD_DRIVER_VERSION "0.3"
@@ -615,6 +612,7 @@ struct debugfs_files {
     struct dentry *dump_string_desc;
     struct dentry *dump_health_desc;
 #endif
+
 };
 
 /* tag stats statistics types */
@@ -855,11 +853,11 @@ struct ufs_hba {
 	int spm_lvl;
 	struct device_attribute rpm_lvl_attr;
 	struct device_attribute spm_lvl_attr;
+
 #ifdef CONFIG_LFS_UFS_SYSFS_COMMON
 	struct device_attribute health_desc_attr;
-	struct device_attribute vendor_health_desc_attr;
-	struct device_attribute ufs_uic_err_desc_attr;
 #endif
+
 	int pm_op_in_progress;
 
 	/* Auto-Hibernate Idle Timer register value */
@@ -1132,9 +1130,11 @@ struct ufs_hba {
 
 	bool phy_init_g4;
 	bool force_g4;
-#if defined(CONFIG_UFSFEATURE)
-	struct ufsf_feature ufsf;
+
+#ifdef CONFIG_LFS_UFSDBG_TUNABLES
+	void *ufsdbg_tunables;
 #endif
+
 	bool wb_enabled;
 
 #ifdef CONFIG_SCSI_UFS_CRYPTO
@@ -1424,12 +1424,7 @@ int ufshcd_query_flag(struct ufs_hba *hba, enum query_opcode opcode,
 	enum flag_idn idn, bool *flag_res);
 int ufshcd_read_string_desc(struct ufs_hba *hba, int desc_index,
 			    u8 *buf, u32 size, bool ascii);
-#if defined(CONFIG_UFSFEATURE)
-void ufshcd_hold_all(struct ufs_hba *hba);
-void ufshcd_release_all(struct ufs_hba *hba);
-int ufshcd_exec_dev_cmd(struct ufs_hba *hba,
-			enum dev_cmd_type cmd_type, int timeout);
-#endif
+
 int ufshcd_hold(struct ufs_hba *hba, bool async);
 void ufshcd_release(struct ufs_hba *hba, bool no_sched);
 int ufshcd_wait_for_doorbell_clr(struct ufs_hba *hba, u64 wait_timeout_us);

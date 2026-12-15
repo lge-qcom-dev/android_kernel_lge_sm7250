@@ -1,4 +1,4 @@
-config LFS_SCSI_USB_HOST_NOTIFY
+config LFS_SCSI
 	bool
 	default y if LFS_COMMON
 
@@ -6,6 +6,6 @@ config LFS_SCSI_DEVICE_IDENTIFIER
 	bool
 	default y if LFS_COMMON
 
-config LFS_SCSI_VENDOR_CMD
+config LFS_SCSI_USB_HOST_NOTIFY
 	bool
 	default y if LFS_COMMON
