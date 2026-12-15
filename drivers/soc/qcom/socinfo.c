@@ -351,6 +351,9 @@ static struct msm_soc_info cpu_of_id[] = {
 	/* Khajeq ID */
 	[562] = {MSM_CPU_KHAJEQ, "KHAJEQ"},
 
+	/* Khajeg ID */
+	[585] = {MSM_CPU_KHAJEG, "KAHJEG"},
+
 	/* Lagoon ID */
 	[434] = {MSM_CPU_LAGOON, "LAGOON"},
 	[459] = {MSM_CPU_LAGOON, "LAGOON"},
@@ -1134,54 +1137,7 @@ msm_get_hw_rev(struct device *dev,
 
 	return snprintf(buf, PAGE_SIZE, "%-.32s\n", lge_get_board_revision());
 }
-static ssize_t
-msm_get_hw_subrev(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-#if defined(CONFIG_MACH_LITO_CAYMANLM)
-	/*
-	 * PCB_SUB_REV_3(PM7250B GPIO05) :
-	 *     20K(with proximity sensor rubber) return 1
-	 */
-	int vari_main = lge_get_vari_main();
-
-	pr_err("hw_subrev(vari_main) called'\n");
-	pr_err("hw_subrev(vari_main) id:%d\n", vari_main);
-	pr_err("hw_subrev :%s", lge_get_board_subrevision());
-
-	if (vari_main == 0)
-		return snprintf(buf, PAGE_SIZE, "%-.32s\n",
-				lge_get_board_subrevision());
-	else
-		return snprintf(buf, PAGE_SIZE, "%-.32s\n", "subrev_3");
-#else
-	enum hw_subrev_no sub_revid = lge_get_board_subrev_no();
-
-	pr_err("hw_subrev called'\n");
-	pr_err("hw_subrev id:%d\n",sub_revid);
-	pr_err("hw_subrev :%s",lge_get_board_subrevision());
-
-	return snprintf(buf, PAGE_SIZE, "%-.32s\n", lge_get_board_subrevision());
 #endif
-
-}
-#ifdef CONFIG_LGE_ONE_BINARY_SKU
-    static ssize_t
-msm_get_sku_carrier(struct device *dev,
-	struct device_attribute *attr,char *buf)
-{
-	enum lge_sku_carrier_type  sku_carrierid = lge_get_sku_carrier();
-
-	pr_err("sku_carrier called\n");
-	pr_err("sku_carrier id:%d\n", sku_carrierid);
-	pr_err("sku_carrier : %s",lge_get_sku_carrier_str());
-
-	return snprintf(buf, PAGE_SIZE, "%-.32s\n",lge_get_sku_carrier_str());
-}
-#endif
-#endif
-
-
 
 static struct device_attribute msm_soc_attr_raw_version =
 	__ATTR(raw_version, 0444, msm_get_raw_version,  NULL);
@@ -1296,12 +1252,6 @@ static struct device_attribute images =
 #ifdef CONFIG_MACH_LGE
 static struct device_attribute msm_soc_attr_hw_rev =
 	__ATTR(hw_rev, S_IRUGO, msm_get_hw_rev, NULL);
-static struct device_attribute msm_soc_attr_hw_subrev =
-	__ATTR(hw_subrev, S_IRUGO, msm_get_hw_subrev, NULL);
-#ifdef CONFIG_LGE_ONE_BINARY_SKU
-static struct device_attribute msm_soc_attr_sku_carrier =
-	__ATTR(sku_carrier, S_IRUGO, msm_get_sku_carrier, NULL);
-#endif
 #endif
 
 static void * __init setup_dummy_socinfo(void)
@@ -1361,6 +1311,10 @@ static void * __init setup_dummy_socinfo(void)
 	} else if (early_machine_is_khajeq()) {
 		dummy_socinfo.id = 562;
 		strlcpy(dummy_socinfo.build_id, "khajeq - ",
+		sizeof(dummy_socinfo.build_id));
+	} else if (early_machine_is_khajeg()) {
+		dummy_socinfo.id = 585;
+		strlcpy(dummy_socinfo.build_id, "khajeg - ",
 		sizeof(dummy_socinfo.build_id));
 	} else if (early_machine_is_bengalp()) {
 		dummy_socinfo.id = 445;
@@ -1521,12 +1475,6 @@ static void __init populate_soc_sysfs_files(struct device *msm_soc_device)
 #ifdef CONFIG_MACH_LGE
 		device_create_file(msm_soc_device,
 					&msm_soc_attr_hw_rev);
-		device_create_file(msm_soc_device,
-					&msm_soc_attr_hw_subrev);
-#ifdef CONFIG_LGE_ONE_BINARY_SKU
-		device_create_file(msm_soc_device,
-					&msm_soc_attr_sku_carrier);
-#endif
 #endif
 		break;
 	default:
