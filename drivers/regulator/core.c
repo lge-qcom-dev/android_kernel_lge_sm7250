@@ -35,10 +35,6 @@
 #include <linux/regulator/machine.h>
 #include <linux/module.h>
 
-#ifdef CONFIG_PROC_FS
-#include  <linux/proc_fs.h>
-#endif
-
 #define CREATE_TRACE_POINTS
 #include <trace/events/regulator.h>
 
@@ -61,9 +57,7 @@ static LIST_HEAD(regulator_map_list);
 static LIST_HEAD(regulator_ena_gpio_list);
 static LIST_HEAD(regulator_supply_alias_list);
 static bool has_full_constraints;
-#if defined(CONFIG_DEBUG_FS) || defined(CONFIG_PROC_FS)
 static bool debug_suspend;
-#endif
 
 static struct dentry *debugfs_root;
 
@@ -1398,7 +1392,7 @@ static void unset_regulator_supplies(struct regulator_dev *rdev)
 	}
 }
 
-#if defined(CONFIG_DEBUG_FS) || defined(CONFIG_PROC_FS)
+#ifdef CONFIG_DEBUG_FS
 static ssize_t constraint_flags_read_file(struct file *file,
 					  char __user *user_buf,
 					  size_t count, loff_t *ppos)
@@ -1440,7 +1434,7 @@ static ssize_t constraint_flags_read_file(struct file *file,
 #endif
 
 static const struct file_operations constraint_flags_fops = {
-#if defined(CONFIG_DEBUG_FS) || defined(CONFIG_PROC_FS)
+#ifdef CONFIG_DEBUG_FS
 	.open = simple_open,
 	.read = constraint_flags_read_file,
 	.llseek = default_llseek,
@@ -4215,7 +4209,9 @@ static void regulator_dev_release(struct device *dev)
 	of_node_put(rdev->dev.of_node);
 	kfree(rdev);
 }
-#if defined(CONFIG_DEBUG_FS)
+
+#ifdef CONFIG_DEBUG_FS
+
 static int reg_debug_enable_set(void *data, u64 val)
 {
 	struct regulator *regulator = data;
@@ -5051,7 +5047,7 @@ void *regulator_get_init_drvdata(struct regulator_init_data *reg_init_data)
 }
 EXPORT_SYMBOL_GPL(regulator_get_init_drvdata);
 
-#if defined(CONFIG_DEBUG_FS) || defined(CONFIG_PROC_FS)
+#ifdef CONFIG_DEBUG_FS
 static int supply_map_show(struct seq_file *sf, void *data)
 {
 	struct regulator_map *map;
@@ -5072,7 +5068,7 @@ static int supply_map_open(struct inode *inode, struct file *file)
 #endif
 
 static const struct file_operations supply_map_fops = {
-#if defined(CONFIG_DEBUG_FS) || defined(CONFIG_PROC_FS)
+#ifdef CONFIG_DEBUG_FS
 	.open = supply_map_open,
 	.read = seq_read,
 	.llseek = seq_lseek,
@@ -5280,7 +5276,6 @@ static int __init regulator_init(void)
 	if (!debugfs_root)
 		pr_warn("regulator: Failed to create debugfs directory\n");
 
-#if defined(CONFIG_DEBUG_FS) || defined(CONFIG_PROC_FS)
 	debugfs_create_file("supply_map", 0444, debugfs_root, NULL,
 			    &supply_map_fops);
 
@@ -5289,10 +5284,7 @@ static int __init regulator_init(void)
 
 	debugfs_create_bool("debug_suspend", 0644, debugfs_root,
 			    &debug_suspend);
-#endif
-#ifdef CONFIG_PROC_FS
-	proc_create("regulator_summary", 0444, NULL, &regulator_summary_fops);
-#endif
+
 	regulator_dummy_init();
 
 	return ret;
