@@ -37,15 +37,6 @@ config DIAGFWD_BRIDGE_CODE
 	  receive/send diag traffic to remote processors.
 
 endmenu
-menu "LGE DM APP Support"
-
-config LGE_DM_APP
-	bool "LGE DM APP Support"
-	default y
-	depends on MACH_LGE
-	help
-	 LGE DM APP Support
-endmenu
 
 menu "LGE DIAG BYPASS Support"
 config LGE_DIAG_BYPASS
@@ -54,4 +45,13 @@ config LGE_DIAG_BYPASS
 	depends on MACH_LGE
 	help
 	 LGE diag bypass
+endmenu
+
+menu "LGE DM APP Support"
+config LGE_DM_APP
+	bool "LGE DM APP Support"
+	default y
+	depends on MACH_LGE
+	help
+	 LGE DM APP Support
 endmenu

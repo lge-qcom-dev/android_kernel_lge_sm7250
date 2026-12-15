@@ -824,7 +824,8 @@ struct diag_cmd_reg_entry_t *diag_cmd_search(
 						item->proc != APPS_DATA) {
 						continue;
 					}
-					if (entry->subsys_id != RESET_ID &&
+					if ((entry->subsys_id != RESET_ID &&
+						entry->subsys_id != OFFLINED_ID) &&
 						item->proc == APPS_DATA) {
 						continue;
 					}
