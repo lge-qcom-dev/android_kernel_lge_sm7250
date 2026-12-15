@@ -21,10 +21,6 @@
 #include <linux/regmap.h>
 #include <linux/iio/consumer.h>
 
-#ifdef CONFIG_MACH_LITO_ACELM
-#include <soc/qcom/lge/board_lge.h>
-#endif
-
 #define MISC_CSIR_LSB_REG		0x9F1
 #define MISC_CSIR_MSB_REG		0x9F2
 #define CORE_STATUS1_REG		0x1006
@@ -78,9 +74,6 @@
 #define CORE_FTRIM_LVL_REG		0x1033
 #define CFG_WIN_HI_MASK			GENMASK(3, 2)
 #define WIN_OV_LVL_1000MV		0x08
-#ifdef CONFIG_LGE_PM
-#define WIN_OV_LVL_1200MV		0x0C
-#endif
 
 #define CORE_FTRIM_MISC_REG		0x1034
 #define TR_WIN_1P5X_BIT			BIT(0)
@@ -223,10 +216,6 @@ struct smb1390 {
 	bool			suspended;
 	bool			disabled;
 	u32			debug_mask;
-#ifdef CONFIG_LGE_PM
-	u32			min_ilim_ua_pps;
-	u32			min_ilim_ua_qc3;
-#endif
 	u32			max_temp_alarm_degc;
 	u32			max_cutoff_soc;
 	u32			pl_output_mode;
@@ -1026,23 +1015,6 @@ static int smb1390_slave_disable_vote_cb(struct votable *votable, void *data,
 	return rc;
 }
 
-#ifdef CONFIG_LGE_PM
-/* select min_ilim_ua value as to cp type(PPS or QC3) */
-static void lge_update_min_ilim_ua(struct smb1390 *chip)
-{
-	int rc = 0;
-	union power_supply_propval pval = {0, };
-
-	chip->min_ilim_ua = chip->min_ilim_ua_pps;
-	if (chip->usb_psy && chip->min_ilim_ua_qc3 >= 500000) {
-		rc = power_supply_get_property(chip->usb_psy,
-				POWER_SUPPLY_PROP_SMB_EN_REASON, &pval);
-		if (!rc && pval.intval == POWER_SUPPLY_CP_HVDCP3)
-			chip->min_ilim_ua = chip->min_ilim_ua_qc3;
-	}
-}
-#endif
-
 static int smb1390_ilim_vote_cb(struct votable *votable, void *data,
 			      int ilim_uA, const char *client)
 {
@@ -1063,9 +1035,6 @@ static int smb1390_ilim_vote_cb(struct votable *votable, void *data,
 	ilim_uA = min(ilim_uA, (is_cps_available(chip) ?
 				MAX_ILIM_DUAL_CP_UA : MAX_ILIM_UA));
 	/* ILIM less than min_ilim_ua, disable charging */
-#ifdef CONFIG_LGE_PM
-	lge_update_min_ilim_ua(chip);
-#endif
 	if (ilim_uA < chip->min_ilim_ua) {
 		smb1390_dbg(chip, PR_INFO, "ILIM %duA is too low to allow charging\n",
 			ilim_uA);
@@ -1379,12 +1348,7 @@ static void smb1390_taper_work(struct work_struct *work)
 	struct smb1390 *chip = container_of(work, struct smb1390, taper_work);
 	union power_supply_propval pval = {0, };
 	int rc, fcc_uA, delta_fcc_uA, main_fcc_ua = 0, fcc_cp_ua;
-#ifdef CONFIG_LGE_PM
-	int min_ilim_ua = 0;
 
-	lge_update_min_ilim_ua(chip);
-	min_ilim_ua = chip->min_ilim_ua;
-#endif
 	if (!is_psy_voter_available(chip))
 		goto out;
 
@@ -1420,10 +1384,6 @@ static void smb1390_taper_work(struct work_struct *work)
 				(smb1390_is_adapter_cc_mode(chip) ?
 							CC_MODE_TAPER_DELTA_UA :
 							DEFAULT_TAPER_DELTA_UA);
-#ifdef CONFIG_LGE_PM
-			if (get_effective_result(chip->fcc_votable) < 2000000)
-				delta_fcc_uA = DEFAULT_TAPER_DELTA_UA;
-#endif
 			fcc_uA = get_effective_result(chip->fcc_votable)
 								- delta_fcc_uA;
 			smb1390_dbg(chip, PR_INFO, "taper work reducing FCC to %duA\n",
@@ -1451,11 +1411,7 @@ static void smb1390_taper_work(struct work_struct *work)
 				fcc_uA, fcc_cp_ua, main_fcc_ua,
 				(chip->min_ilim_ua*2));
 
-#ifdef CONFIG_LGE_PM
-			if (fcc_cp_ua < (min_ilim_ua * 2)) {
-#else
 			if (fcc_cp_ua < (chip->min_ilim_ua * 2)) {
-#endif
 				vote(chip->disable_votable, TAPER_END_VOTER,
 								true, 0);
 				/*
@@ -1473,15 +1429,14 @@ static void smb1390_taper_work(struct work_struct *work)
 			smb1390_dbg(chip, PR_INFO, "In fast charging. Wait for next taper\n");
 		}
 
-#ifdef CONFIG_MACH_LITO_WINGLM
-		msleep(5000);
-#else
 		msleep(500);
-#endif
 	}
 out:
 	smb1390_dbg(chip, PR_INFO, "taper work exit\n");
+#ifdef CONFIG_LGE_PM
+#else
 	vote(chip->fcc_votable, CP_VOTER, false, 0);
+#endif
 	chip->taper_work_running = false;
 }
 
@@ -1500,19 +1455,17 @@ static void debug_battery(struct smb1390* chip, int mvalue)
 		int cp_switcher_en = !smb1390_get_cp_en_status(chip, SWITCHER_EN, &enable) ? enable : -1;
 		int cp_isns_slave = !smb1390_get_isns_slave(chip, &val) ? val.intval : -1;
 		int cp_isns = !smb1390_get_isns_master(chip, &val) ? val.intval : -1;
-		int min_icl = 0;
-
-		lge_update_min_ilim_ua(chip);
-		min_icl = chip->min_ilim_ua;
+		int min_icl = chip->min_ilim_ua;
 
 		pr_info("PMINFO: [CHP] CP_DISABLE:%d(%s), CP_ILIM:%d(%s), CP_SLAVE_DISABLE:%d(%s), "
-				"cp_ilim:%d, cp_enable:%d, cp_isns:%d, cp_isns_slave:%d, "
+				"cp_ilim:%d, cp_enable:%d, cp_isns:%d, cp_isns_slave:%d, cc_mode:%d, "
 				"cp_status1:0x%02x, cp_status2:0x%02x, cp_switcher_en:%d, min_icl:%d\n",
 			get_effective_result(chip->disable_votable), get_effective_client(chip->disable_votable),
 			get_effective_result(chip->ilim_votable)/1000, get_effective_client(chip->ilim_votable),
 			get_effective_result(chip->slave_disable_votable),
 			get_effective_client(chip->slave_disable_votable),
 			cp_ilim/1000, cp_enable, cp_isns/1000, cp_isns_slave/1000,
+			smb1390_is_adapter_cc_mode(chip),
 			cp_status1, cp_status2, cp_switcher_en, min_icl/1000);
 	}
 }
@@ -1522,30 +1475,18 @@ static int smb1390_get_prop_charging_enabled(struct smb1390 *chip)
 	extern bool unified_nodes_show(const char* key, char* value);
 	union power_supply_propval capa = {0, };
 	char buff [16] = { 0, };
-	int test, status, status2, ret = false, vbat = 0, vusb = 0;
+	int test, status, status2, ret = false;
 	static bool pass = false;
-	struct power_supply* psy_usb = power_supply_get_by_name("usb");
-	struct power_supply* psy_bms = power_supply_get_by_name("bms");
-	union power_supply_propval val = { 0, };
 
-	vbat = (psy_bms && !power_supply_get_property(
-					psy_bms, POWER_SUPPLY_PROP_VOLTAGE_NOW, &val))
-					? val.intval/1000 : 0;
-	vusb = (psy_usb && !power_supply_get_property(
-					psy_usb, POWER_SUPPLY_PROP_VOLTAGE_NOW, &val))
-					? val.intval/1000 : 0;
 	if (!smb1390_read(chip, CORE_STATUS1_REG, &status)
 			&& !smb1390_read(chip, CORE_STATUS2_REG, &status2)) {
 		if (((status == 0x4) || (status == 0xC))&& (status2 == 0x80)) {
-			smb1390_dbg(chip, PR_LGE, "success vbat=%d, vusb=%d\n", vbat, vusb);
 			ret = true;
 			pass = true;
 		} else if (is_psy_voter_available(chip) && !power_supply_get_property(
 				chip->batt_psy, POWER_SUPPLY_PROP_CAPACITY, &capa)
-				&& capa.intval >= 60) {
+				&& capa.intval >= 70) {
 			ret = true;
-		} else {
-			smb1390_dbg(chip, PR_LGE, "waiting... vbat=%d, vusb=%d\n", vbat, vusb);
 		}
 	}
 
@@ -1565,7 +1506,6 @@ static int smb1390_get_prop_charging_enabled(struct smb1390 *chip)
 
 	return ret;
 }
-
 #endif
 
 static enum power_supply_property smb1390_charge_pump_props[] = {
@@ -1727,9 +1667,6 @@ static int smb1390_get_prop(struct power_supply *psy,
 		val->intval = chip->pl_output_mode;
 		break;
 	case POWER_SUPPLY_PROP_MIN_ICL:
-#ifdef CONFIG_LGE_PM
-		lge_update_min_ilim_ua(chip);
-#endif
 		val->intval = chip->min_ilim_ua;
 		break;
 	case POWER_SUPPLY_PROP_MODEL_NAME:
@@ -1743,6 +1680,7 @@ static int smb1390_get_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_DEBUG_BATTERY:
 		val->intval = -1;
 		break;
+
 	case POWER_SUPPLY_PROP_CHARGING_ENABLED:
 		val->intval = smb1390_get_prop_charging_enabled(chip);
 		break;
@@ -1790,10 +1728,9 @@ static int smb1390_set_prop(struct power_supply *psy,
 		debug_battery(chip, val->intval);
 		break;
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_MAX:
-		lge_update_min_ilim_ua(chip);
 		if (val->intval >= chip->min_ilim_ua)
 			smb1390_set_ilim(chip,
-				DIV_ROUND_CLOSEST(val->intval - 500000, 100000));
+		    	DIV_ROUND_CLOSEST(val->intval - 500000, 100000));
 		break;
 #endif
 	default:
@@ -1880,12 +1817,7 @@ static int smb1390_parse_dt(struct smb1390 *chip)
 	chip->min_ilim_ua = 500000; /* 500mA */
 	of_property_read_u32(chip->dev->of_node, "qcom,min-ilim-ua",
 			&chip->min_ilim_ua);
-#ifdef CONFIG_LGE_PM
-	chip->min_ilim_ua_pps = chip->min_ilim_ua;
-	chip->min_ilim_ua_qc3 = 0;
-	of_property_read_u32(chip->dev->of_node, "lge,qc3-min-ilim-ua",
-			&chip->min_ilim_ua_qc3);
-#endif
+
 	chip->max_temp_alarm_degc = 105;
 	of_property_read_u32(chip->dev->of_node, "qcom,max-temp-alarm-degc",
 			&chip->max_temp_alarm_degc);
@@ -1915,9 +1847,8 @@ static int smb1390_parse_dt(struct smb1390 *chip)
 
 #ifdef CONFIG_LGE_PM
 	smb1390_dbg(chip, PR_LGE,
-		"min_ilim=(%d, %d), max_temp=%d, cutoff_soc=%d, input_mode=%s, output_mode=%s",
-		chip->min_ilim_ua_pps/1000, chip->min_ilim_ua_qc3/1000,
-		chip->max_temp_alarm_degc, chip->max_cutoff_soc,
+		"min_ilim=%d, max_temp=%d, cutoff_soc=%d, input_mode=%s, output_mode=%s",
+		chip->min_ilim_ua/1000, chip->max_temp_alarm_degc, chip->max_cutoff_soc,
 		str_pl_input[chip->pl_input_mode], str_pl_output[chip->pl_output_mode]);
 #endif
 	return 0;
@@ -2005,11 +1936,7 @@ static int smb1390_init_hw(struct smb1390 *chip)
 	 *  - Configure VOUT tracking value to 1.0
 	 */
 	rc = smb1390_masked_write(chip, CORE_FTRIM_LVL_REG,
-#ifdef CONFIG_LGE_PM
-			CFG_WIN_HI_MASK, WIN_OV_LVL_1200MV);
-#else
 			CFG_WIN_HI_MASK, WIN_OV_LVL_1000MV);
-#endif
 	if (rc < 0)
 		return rc;
 
@@ -2386,34 +2313,6 @@ static int smb1390_slave_probe(struct smb1390 *chip)
 	return rc;
 }
 
-#ifdef CONFIG_MACH_LITO_ACELM
-static bool lge_disable_smb1390(void)
-{
-	if ((lge_get_sku_carrier() == HW_SKU_KR) &&
-		(lge_get_board_rev_no() > HW_REV_C ) ){
-		return true;
-	}
-
-	if ((lge_get_sku_carrier() == HW_SKU_GLOBAL     ||
-		 lge_get_sku_carrier() == HW_SKU_GLOBAL_MEA ||
-		 lge_get_sku_carrier() == HW_SKU_AU_OPEN    ||
-		 lge_get_sku_carrier() == HW_SKU_AU_TEL     ||
-		 lge_get_sku_carrier() == HW_SKU_GLOBAL_CERT) &&
-		(lge_get_board_rev_no() < HW_REV_1_0) ){
-		return true;
-	}
-
-	if (lge_get_laop_operator() == OP_OPEN_KR ||
-		lge_get_laop_operator() == OP_SKT_KR  ||
-		lge_get_laop_operator() == OP_KT_KR   ||
-		lge_get_laop_operator() == OP_LGU_KR  ){
-		return true;
-	}
-
-	return false;
-}
-#endif
-
 static int smb1390_probe(struct platform_device *pdev)
 {
 	struct smb1390 *chip;
@@ -2427,7 +2326,7 @@ static int smb1390_probe(struct platform_device *pdev)
 	chip->die_temp = -ENODATA;
 	chip->disabled = true;
 #ifdef CONFIG_LGE_PM
-	chip->debug_mask = PR_INTERRUPT | PR_INFO | PR_LGE | PR_MISC;
+	chip->debug_mask = PR_INTERRUPT | PR_INFO | PR_LGE;
 #endif
 
 	chip->regmap = dev_get_regmap(chip->dev->parent, NULL);
@@ -2437,19 +2336,6 @@ static int smb1390_probe(struct platform_device *pdev)
 	}
 
 	platform_set_drvdata(pdev, chip);
-
-#ifdef CONFIG_MACH_LITO_ACELM
-	if (lge_disable_smb1390() == true) {
-		smb1390_dbg(chip, PR_LGE,
-			"ACE doesn't support SMB1390 (hw=%d, code=%d, sku=%d).\n",
-			lge_get_board_rev_no(),
-			lge_get_laop_operator(),
-			lge_get_sku_carrier());
-		rc = 0;
-		goto cleanup;
-	}
-#endif
-
 	chip->cp_role = (int)of_device_get_match_data(chip->dev);
 	switch (chip->cp_role) {
 	case CP_MASTER:
@@ -2489,11 +2375,6 @@ static int smb1390_remove(struct platform_device *pdev)
 {
 	struct smb1390 *chip = platform_get_drvdata(pdev);
 
-#ifdef CONFIG_MACH_LITO_ACELM
-	if (lge_disable_smb1390() == true)
-		return 0;
-#endif
-
 	if (chip->cp_role !=  CP_MASTER) {
 		platform_set_drvdata(pdev, NULL);
 		return 0;
@@ -2518,11 +2399,6 @@ static void smb1390_shutdown(struct platform_device *pdev)
 	struct smb1390 *chip = platform_get_drvdata(pdev);
 	int rc;
 
-#ifdef CONFIG_MACH_LITO_ACELM
-	if (lge_disable_smb1390() == true)
-		return;
-#endif
-
 	power_supply_unreg_notifier(&chip->nb);
 	/* Disable SMB1390 */
 	smb1390_dbg(chip, PR_MISC, "Disabling SMB1390\n");
@@ -2536,11 +2412,6 @@ static int smb1390_suspend(struct device *dev)
 {
 	struct smb1390 *chip = dev_get_drvdata(dev);
 
-#ifdef CONFIG_MACH_LITO_ACELM
-	if (lge_disable_smb1390() == true)
-		return 0;
-#endif
-
 	chip->suspended = true;
 	return 0;
 }
@@ -2548,11 +2419,6 @@ static int smb1390_suspend(struct device *dev)
 static int smb1390_resume(struct device *dev)
 {
 	struct smb1390 *chip = dev_get_drvdata(dev);
-
-#ifdef CONFIG_MACH_LITO_ACELM
-	if (lge_disable_smb1390() == true)
-		return 0;
-#endif
 
 	chip->suspended = false;
 

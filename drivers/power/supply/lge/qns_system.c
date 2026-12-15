@@ -7,8 +7,15 @@
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software Foundation.
  */
- 
-#define pr_fmt(fmt)	"%s: " fmt, __func__
+
+#define pr_fmt(fmt)	"QNS: %s: " fmt, __func__
+#define pr_qns(reason, fmt, ...)			\
+do {							\
+	if (pr_debugmask & (reason))			\
+		pr_err(fmt, ##__VA_ARGS__);		\
+	else						\
+		pr_debug(fmt, ##__VA_ARGS__);		\
+} while (0)
 
 #include <linux/init.h>
 #include <linux/module.h>
@@ -18,7 +25,14 @@
 #include <linux/power_supply.h>
 #include <linux/alarmtimer.h>
 
-// Set the sign (-1 or 1) so that /sys/class/qns/current_now returns negative 
+enum qns_logmask {
+    PR_ERROR    = BIT(0),
+    PR_INFO     = BIT(1),
+    PR_DEBUG    = BIT(2),
+};
+static int pr_debugmask = PR_ERROR | PR_INFO;
+
+// Set the sign (-1 or 1) so that /sys/class/qns/current_now returns negative
 // values while discharging and positive while charging.
 #define READ_CURRENT_SIGN	(1)
 
@@ -46,44 +60,43 @@ struct qns_data
 };
 
 static struct qns_data data;
+#ifdef CONFIG_QPNP_QNOVO5
+/* if qni driver is existed, qna sysfs is registered on qni driver */
+#else
 static int qna_meter;
 static int qna_safety;
 static int qna_vtwarm;
 static int qna_pcap;
+#endif
 
 static bool qns_has_psy(void)
 {
-	if(data.battery_psy == NULL)
-	{
+	if (data.battery_psy == NULL) {
 		data.battery_psy = power_supply_get_by_name(IBATMANAME);
-		if(data.battery_psy == NULL)
-		{
-			pr_info("QNS: ERROR: unable to get " IBATMANAME);
+		if (data.battery_psy == NULL) {
+			pr_qns(PR_ERROR, "ERROR: unable to get battery\n");
 			return false;
 		}
 	}
 	return true;
 }
 
+static int fcc_ma = 0, fv_mv = 0;
 static int qns_set_ibat(int ibatmA)
 {
 	union power_supply_propval propVal = {ibatmA * 1000,};
 
-	pr_info("QNS: new charge current:%d mA", ibatmA);
+	if (!qns_has_psy())
+		return QNS_ERROR;
 
-	if(!qns_has_psy())
-	{
-		pr_info("QNS: ERROR: unable to get " IBATMANAME ". Can't set the current!");
+	if (power_supply_set_property(data.battery_psy,
+			CHARGE_CURRENT_PROP, &propVal) != 0) {
+		pr_qns(PR_ERROR, "ERROR: set charging current..%dmA\n", ibatmA);
 		return QNS_ERROR;
 	}
 
-	if(power_supply_set_property(data.battery_psy,
-			CHARGE_CURRENT_PROP, &propVal) != 0)
-	{
-		pr_info("QNS: ERROR: unable to set charging current! Does " IBATMANAME " have "
-				"POWER_SUPPLY_PROP_MAX_CHARGE_CURRENT property?");
-		return QNS_ERROR;
-	}
+	fcc_ma = ibatmA;
+	pr_qns(PR_INFO, "write fcc: %dmA, fv:%dmV\n", fcc_ma, fv_mv);
 	return QNS_OK;
 }
 
@@ -91,21 +104,16 @@ static int qns_set_vbat(int vbatmV)
 {
 	union power_supply_propval propVal = {vbatmV * 1000,};
 
-	pr_info("QNS: new charge voltage:%d mV", vbatmV);
+	if (!qns_has_psy())
+		return QNS_ERROR;
 
-	if(!qns_has_psy())
-	{
-		pr_info("QNS: ERROR: unable to get " IBATMANAME ". Can't set the voltage!");
+	if (power_supply_set_property(data.battery_psy,
+			CHARGE_VOLTAGE_PROP, &propVal) != 0) {
+		pr_qns(PR_ERROR, "ERROR: set charging voltage...%dmV\n", vbatmV);
 		return QNS_ERROR;
 	}
 
-	if(power_supply_set_property(data.battery_psy,
-			CHARGE_VOLTAGE_PROP, &propVal) != 0)
-	{
-		pr_info("QNS: ERROR: unable to set charging voltage! Does " IBATMANAME " have "
-				"POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE property?");
-		return QNS_ERROR;
-	}
+	fv_mv = vbatmV;
 	return QNS_OK;
 }
 
@@ -113,21 +121,16 @@ static bool qns_is_charging(void)
 {
 	union power_supply_propval propVal = {0, };
 
-	if(!qns_has_psy())
-	{
-		pr_info("QNS: ERROR: unable to get " IBATMANAME ". Can't read charging state!");
+	if (!qns_has_psy())
+		return false;
+
+	if (power_supply_get_property(data.battery_psy,
+		POWER_SUPPLY_PROP_STATUS_RAW, &propVal) != 0) {
+		pr_qns(PR_ERROR, "ERROR: unable to read charger properties\n");
 		return false;
 	}
 
-	if(power_supply_get_property(data.battery_psy, POWER_SUPPLY_PROP_STATUS,
-			&propVal) != 0)
-	{
-		pr_info("QNS: ERROR: unable to read charger properties! Does " IBATMANAME " have "
-				"POWER_SUPPLY_PROP_STATUS property?");
-		return false;
-	}
-
-	return propVal.intval == POWER_SUPPLY_STATUS_CHARGING;
+	return (propVal.intval == POWER_SUPPLY_STATUS_CHARGING);
 }
 
 static int qns_get_scvt(int *soc, int *c, int *v, int *tx10)
@@ -139,116 +142,111 @@ static int qns_get_scvt(int *soc, int *c, int *v, int *tx10)
 		t in 0.1 deg c
 	*/
 	union power_supply_propval ret = {0,};
+	int vbat = 0, ibat = 0;
 	int retVal = QNS_OK;
 
-	if(!qns_has_psy())
-	{
-		pr_info("QNS: ERROR: unable to get " IBATMANAME ". Can't read soc/c/v/t!");
+	if (!qns_has_psy())
 		retVal = QNS_ERROR;
-	}
 
-	if (data.battery_psy)
-	{
-		if(c != NULL)
-		{
-			if(power_supply_get_property(data.battery_psy,
-					POWER_SUPPLY_PROP_CURRENT_NOW, &ret) != 0)
-			{
-				pr_info("QNS: ERROR: unable to read battery property POWER_SUPPLY_PROP_CURRENT_NOW");
+	if (data.battery_psy) {
+		if (c != NULL) {
+			if (power_supply_get_property(data.battery_psy,
+					POWER_SUPPLY_PROP_CURRENT_NOW, &ret) != 0) {
+				pr_qns(PR_ERROR, "ERROR: read POWER_SUPPLY_PROP_CURRENT_NOW\n");
 				*c = 0;
 				retVal = QNS_ERROR;
 			}
-			else
-				*c = READ_CURRENT_SIGN * ret.intval / 1000;
+			else {
+				ibat = READ_CURRENT_SIGN * ret.intval / 1000;
+				*c = ibat;
+			}
 		}
 
-		if(v != NULL)
-		{
-			if(power_supply_get_property(data.battery_psy,
-					POWER_SUPPLY_PROP_VOLTAGE_NOW, &ret) != 0)
-			{
-				pr_info("QNS: ERROR: unable to read battery property POWER_SUPPLY_PROP_VOLTAGE_NOW");
+		if (v != NULL) {
+			if (power_supply_get_property(data.battery_psy,
+					POWER_SUPPLY_PROP_VOLTAGE_NOW, &ret) != 0) {
+				pr_qns(PR_ERROR, "ERROR: read POWER_SUPPLY_PROP_VOLTAGE_NOW\n");
 				*v = 0;
 				retVal = QNS_ERROR;
 			}
-			else
-				*v = ret.intval / 1000;
+			else {
+				vbat = ret.intval / 1000;
+				*v = vbat;
+			}
 		}
 
-		if(tx10 != NULL)
-		{
-			if(power_supply_get_property(data.battery_psy,
-					POWER_SUPPLY_PROP_TEMP, &ret) != 0)
-			{
-				pr_info("QNS: ERROR: unable to read battery property POWER_SUPPLY_PROP_TEMP");
+		if (tx10 != NULL) {
+			if (power_supply_get_property(data.battery_psy,
+					POWER_SUPPLY_PROP_TEMP, &ret) != 0) {
+				pr_qns(PR_ERROR, "ERROR: read POWER_SUPPLY_PROP_TEMP\n");
 				*tx10 = 0;
 				retVal = QNS_ERROR;
 			}
-			else
+			else {
 				*tx10 = ret.intval;
+				pr_qns(PR_DEBUG, "read tx10: %d\n", ret.intval);
+			}
 		}
 
-		if(soc != NULL)
-		{
-			if(power_supply_get_property(data.battery_psy,
-					POWER_SUPPLY_PROP_CAPACITY, &ret) != 0)
-			{
-				pr_info("QNS: ERROR: unable to read battery property POWER_SUPPLY_PROP_CAPACITY");
+		if (soc != NULL) {
+			if (power_supply_get_property(data.battery_psy,
+					POWER_SUPPLY_PROP_CAPACITY_RAW, &ret) != 0) {
+				pr_qns(PR_ERROR, "ERROR: read POWER_SUPPLY_PROP_CAPACITY_RAW\n");
 				*soc = 0;
 				retVal = QNS_ERROR;
 			}
-			else
-				*soc = ret.intval;
+			else {
+				*soc = ret.intval * 100 / 255;
+				pr_qns(PR_DEBUG, "read soc: %d\n", ret.intval);
+			}
 		}
-	}
-	else
-	{
-		pr_info("QNS: battery power supply is not registered yet.");
-		if(c != NULL) *c = 0;
-		if(v != NULL) *v = 4000;
-		if(tx10 != NULL) *tx10 = 250;
-		if(soc != NULL) *soc = 50;
+	} else {
+		pr_qns(PR_ERROR, "battery power supply is not registered yet.\n");
+		if (c != NULL) *c = 0;
+		if (v != NULL) *v = 4000;
+		if (tx10 != NULL) *tx10 = 250;
+		if (soc != NULL) *soc = 50;
+
 		retVal = QNS_ERROR;
 	}
+
 	return retVal;
 }
 
-static int qns_get_fcc(int *fcc, int *design)
+static int qns_get_fcc_design(int *fcc, int *design)
 {
 	union power_supply_propval ret = {0,};
 	int retVal = QNS_OK;
 
-	if(!qns_has_psy())
-	{
-		pr_info("QNS: ERROR: unable to get " IBATMANAME ". Can't read fcc/design!");
+	if (!qns_has_psy())
 		return QNS_ERROR;
-	}
 
-	if(fcc != NULL)
-	{
+	if (fcc != NULL) {
 		if(power_supply_get_property(data.battery_psy,
-				POWER_SUPPLY_PROP_CHARGE_FULL, &ret) != 0)
-		{
-			pr_info("QNS: ERRROR: unable to read battery POWER_SUPPLY_PROP_CHARGE_FULL property.");
+				POWER_SUPPLY_PROP_CHARGE_FULL, &ret) != 0) {
+			pr_qns(PR_ERROR, "ERROR: read POWER_SUPPLY_PROP_CHARGE_FULL\n");
 			*fcc = 0;
 			retVal = QNS_ERROR;
 		}
-		else
+		else {
 			*fcc = ret.intval / 1000;
+			pr_qns(PR_INFO, "read fcc: %d mA\n", ret.intval / 1000);
+		}
 	}
-	if(design != NULL)
-	{
+
+	if (design != NULL) {
 		if(power_supply_get_property(data.battery_psy,
-				POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN, &ret) != 0)
-		{
-			pr_info("QNS: ERROR: unable to read battery POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN property.");
+				POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN, &ret) != 0) {
+			pr_qns(PR_ERROR, "ERROR: read POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN\n");
 			*design = 0;
 			retVal = QNS_ERROR;
 		}
-		else
+		else {
 			*design = ret.intval / 1000;
+			pr_qns(PR_INFO, "read design capacity: %d mAh", ret.intval / 1000);
+		}
 	}
-	
+
 	return retVal;
 }
 
@@ -256,204 +254,168 @@ static int qns_get_battery_type(const char **battery_type)
 {
 	union power_supply_propval ret = {0,};
 	int retVal = QNS_OK;
-	
-	if(!qns_has_psy())
-	{
-		pr_info("QNS: ERROR: unable to get " IBATMANAME ". Can't read battery_type!");
+
+	if (!qns_has_psy()) {
 		*battery_type = "Unknown";
 		return QNS_ERROR;
 	}
 
-	if(battery_type != NULL)
-	{
-		if(power_supply_get_property(data.battery_psy,
-				POWER_SUPPLY_PROP_BATTERY_TYPE, &ret) != 0)
-		{
-			pr_info("QNS: ERRROR: unable to read battery POWER_SUPPLY_PROP_BATTERY_TYPE property.");
+	if (battery_type != NULL) {
+		if (power_supply_get_property(data.battery_psy,
+				POWER_SUPPLY_PROP_BATTERY_TYPE, &ret) != 0) {
+			pr_qns(PR_ERROR, "ERROR: read POWER_SUPPLY_PROP_BATTERY_TYPE\n");
 			*battery_type = "Unknown";
 			retVal = QNS_ERROR;
 		}
-		else
+		else {
 			*battery_type = ret.strval;
+			pr_qns(PR_INFO, "read battery type: %s\n", ret.strval);
+		}
 	}
-	
+
 	return retVal;
 }
 
 /* charging_state handlers */
-
-static ssize_t charging_state_show(struct class *class, struct class_attribute *attr,
-			     char *buf)
+static ssize_t
+charging_state_show(struct class *class, struct class_attribute *attr, char *buf)
 {
 	return scnprintf(buf, PAGE_SIZE, "%d\n", qns_is_charging() ? 1 : 0);
 }
-
 static CLASS_ATTR_RO(charging_state);
 
-
-/* current_now handlers */
-
-static int c, v;
-
-static ssize_t current_now_show(struct class *class, struct class_attribute *attr,
-			     char *buf)
+/* current_now & voltage handlers */
+static int c = 0, v = 0;
+static ssize_t
+current_now_show(struct class *class, struct class_attribute *attr, char *buf)
 {
 	qns_get_scvt(NULL, &c, &v, NULL);
 	return scnprintf(buf, PAGE_SIZE, "%d\n", c);
 }
-
 static CLASS_ATTR_RO(current_now);
 
-
-/* voltage handlers */
-
-static ssize_t voltage_show(struct class *class, struct class_attribute *attr,
-			     char *buf)
+static ssize_t
+voltage_show(struct class *class, struct class_attribute *attr, char *buf)
 {
 	return scnprintf(buf, PAGE_SIZE, "%d\n", v);
 }
-
 static CLASS_ATTR_RO(voltage);
 
-
 /* temp handlers */
-
-static ssize_t temp_show(struct class *class, struct class_attribute *attr,
-			     char *buf)
+static ssize_t
+temp_show(struct class *class, struct class_attribute *attr, char *buf)
 {
 	int t;
 	qns_get_scvt(NULL, NULL, NULL, &t);
 	return scnprintf(buf, PAGE_SIZE, "%d\n", t);
 }
-
 static CLASS_ATTR_RO(temp);
 
-
 /* fcc handlers */
-
-static ssize_t fcc_show(struct class *class, struct class_attribute *attr,
-			     char *buf)
+static ssize_t
+fcc_show(struct class *class, struct class_attribute *attr, char *buf)
 {
-	int t = 0;
-	qns_get_fcc(&t, NULL);
-	return scnprintf(buf, PAGE_SIZE, "%d\n", t);
+	int fcc = 0;
+	qns_get_fcc_design(&fcc, NULL);
+	return scnprintf(buf, PAGE_SIZE, "%d\n", fcc);
 }
-
 static CLASS_ATTR_RO(fcc);
 
-
 /* design handlers */
-
-static ssize_t design_show(struct class *class, struct class_attribute *attr,
-			     char *buf)
+static ssize_t
+design_show(struct class *class, struct class_attribute *attr, char *buf)
 {
-	int t = 0;
-	qns_get_fcc(NULL, &t);
-	return scnprintf(buf, PAGE_SIZE, "%d\n", t);
+	int design = 0;
+	qns_get_fcc_design(NULL, &design);
+	return scnprintf(buf, PAGE_SIZE, "%d\n", design);
 }
-
 static CLASS_ATTR_RO(design);
 
-
 /* soc handlers */
-
-static ssize_t soc_show(struct class *class, struct class_attribute *attr,
-			     char *buf)
+static ssize_t
+soc_show(struct class *class, struct class_attribute *attr, char *buf)
 {
-	int t = 0;
-	qns_get_scvt(&t, NULL, NULL, NULL);
-	return scnprintf(buf, PAGE_SIZE, "%d\n", t);
+	int soc = 0;
+	qns_get_scvt(&soc, NULL, NULL, NULL);
+	return scnprintf(buf, PAGE_SIZE, "%d\n", soc);
 }
-
 static CLASS_ATTR_RO(soc);
 
-
 /* battery_type handlers */
-
-static ssize_t battery_type_show(struct class *class, struct class_attribute *attr,
-			     char *buf)
+static ssize_t
+battery_type_show(struct class *class, struct class_attribute *attr, char *buf)
 {
 	const char *battery_type;
 	qns_get_battery_type(&battery_type);
 	return scnprintf(buf, PAGE_SIZE, "%s\n", battery_type);
 }
-
 static CLASS_ATTR_RO(battery_type);
 
 /* charge_current handlers */
-
-static ssize_t charge_current_store(struct class *class, struct class_attribute *attr,
-			      const char *buf, size_t count)
+static ssize_t
+charge_current_store(struct class *class,
+	struct class_attribute *attr, const char *buf, size_t count)
 {
 	int val = 0, ret = -EINVAL;
-	
+
 	ret = kstrtoint(buf, 10, &val);
 
-	if (!ret && (val > 0))
-	{
+	if (!ret && (val > 0)) {
 		qns_set_ibat(val);
 		return count;
 	}
 
 	return -EINVAL;
 }
-
 static CLASS_ATTR_WO(charge_current);
 
-
 /* charge_voltage handlers */
-
-static ssize_t charge_voltage_store(struct class *class, struct class_attribute *attr,
-			      const char *buf, size_t count)
+static ssize_t
+charge_voltage_store(struct class *class,
+	struct class_attribute *attr, const char *buf, size_t count)
 {
 	int val = 0, ret = -EINVAL;
-	
+
 	ret = kstrtoint(buf, 10, &val);
 
-	if (!ret && (val > 0))
-	{
+	if (!ret && (val > 0)) {
 		qns_set_vbat(val);
 		return count;
 	}
 
 	return -EINVAL;
 }
-
 static CLASS_ATTR_WO(charge_voltage);
 
-
 /* options handlers */
-
-static ssize_t options_show(struct class *class, struct class_attribute *attr,
-			     char *buf)
+static ssize_t
+options_show(struct class *class, struct class_attribute *attr, char *buf)
 {
 	return scnprintf(buf, PAGE_SIZE, "%d\n", data.options);
 }
 
-static ssize_t options_store(struct class *class, struct class_attribute *attr,
-			      const char *buf, size_t count)
+static ssize_t
+options_store(struct class *class,
+	struct class_attribute *attr, const char *buf, size_t count)
 {
 	int val = 0, ret = -EINVAL;
-	
+
 	ret = kstrtoint(buf, 10, &val);
-	
-	if (!ret && (val >= 0))
-	{
+
+	if (!ret && (val >= 0)) {
 		data.options = val;
 		return count;
 	}
 
 	return -EINVAL;
 }
-
 static CLASS_ATTR_RW(options);
 
-
 /* alarm handlers */
-
-static enum alarmtimer_restart qns_alarm_handler(struct alarm * alarm, ktime_t now)
+static enum alarmtimer_restart
+qns_alarm_handler(struct alarm * alarm, ktime_t now)
 {
-	pr_info("QNS: ALARM! System wakeup!");
+	pr_qns(PR_DEBUG, "ALARM! System wakeup!\n");
 	__pm_stay_awake(data.wakelock);
 	data.wakelock_held = true;
 	data.alarm_value = 1;
@@ -469,99 +431,83 @@ enum alarm_values
 	IMMEDIATE = 0,
 };
 
-static ssize_t alarm_show(struct class *class, struct class_attribute *attr,
-			     char *buf)
+static ssize_t
+alarm_show(struct class *class, struct class_attribute *attr, char *buf)
 {
 	return scnprintf(buf, PAGE_SIZE, "%d\n", data.alarm_value);
 }
 
-static ssize_t alarm_store(struct class *class, struct class_attribute *attr,
-			      const char *buf, size_t count)
+static ssize_t
+alarm_store(struct class *class,
+	struct class_attribute *attr, const char *buf, size_t count)
 {
 	int val = 0, ret = -EINVAL;
 	ktime_t next_alarm;
-	
+
 	ret = kstrtoint(buf, 10, &val);
 
-	if (!data.wakelock_inited)
-	{
+	if (!data.wakelock_inited) {
 		data.wakelock = wakeup_source_register(NULL, "QnovoQNS");
 		data.wakelock_inited = true;
 	}
 
-	if (!data.charge_wakelock_inited)
-	{
+	if (!data.charge_wakelock_inited) {
 		data.charge_wakelock = wakeup_source_register(NULL, "QnovoQNS");
 		data.charge_wakelock_inited = true;
 	}
 
-	if (!ret)
-	{
-		if (val == CHARGE_WAKELOCK)
-		{
-			if (!data.charge_wakelock_held)
-			{
-				pr_info("QNS: Alarm: acquiring charge_wakelock via CHARGE_WAKELOCK");
+	if (!ret) {
+		if (val == CHARGE_WAKELOCK) {
+			if (!data.charge_wakelock_held) {
+				pr_qns(PR_DEBUG, "Alarm: acquiring charge_wakelock\n");
 				__pm_stay_awake(data.charge_wakelock);
 				data.charge_wakelock_held = true;
 			}
 		}
-		else if (val == CHARGE_WAKELOCK_RELEASE)
-		{
-			if (data.charge_wakelock_held)
-			{
-				pr_info("QNS: Alarm: releasing charge_wakelock via CHARGE_WAKELOCK_RELEASE");
+		else if (val == CHARGE_WAKELOCK_RELEASE) {
+			if (data.charge_wakelock_held) {
+				pr_qns(PR_DEBUG, "Alarm: releasing charge_wakelock\n");
 				__pm_relax(data.charge_wakelock);
 				data.charge_wakelock_held = false;
 			}
 		}
-		else if (val == HANDLED)
-		{
-			if (data.wakelock_held)
-			{
-				pr_info("QNS: Alarm: releasing wakelock via HANDLED");
+		else if (val == HANDLED) {
+			if (data.wakelock_held) {
+				pr_qns(PR_DEBUG, "Alarm: releasing wakelock via HANDLED\n");
 				__pm_relax(data.wakelock);
 			}
 			data.alarm_value = 0;
 			data.wakelock_held = false;
 		}
-		else if(val == CANCEL)
-		{
-			if(data.alarm_inited)
-			{
+		else if (val == CANCEL) {
+			if (data.alarm_inited) {
 				alarm_cancel(&data.alarm);
 			}
 			data.alarm_value = 0;
-			if (data.wakelock_held)
-			{
-				pr_info("QNS: Alarm: releasing wakelock via CANCEL");
+			if (data.wakelock_held) {
+				pr_qns(PR_DEBUG, "Alarm: releasing wakelock via CANCEL\n");
 				__pm_relax(data.wakelock);
 			}
 			data.wakelock_held = false;
 		}
-		else if (val == IMMEDIATE)
-		{
-			if (!data.wakelock_held)
-			{
-				pr_info("QNS: Alarm: acquiring wakelock via IMMEDIATE");
+		else if (val == IMMEDIATE) {
+			if (!data.wakelock_held) {
+				pr_qns(PR_DEBUG, "Alarm: acquiring wakelock via IMMEDIATE\n");
 				__pm_stay_awake(data.wakelock);
 				data.wakelock_held = true;
 			}
 		}
-		else if(val > 0)
-		{
-			if(!data.alarm_inited)
-			{
+		else if (val > 0) {
+			if (!data.alarm_inited) {
 				alarm_init(&data.alarm, ALARM_REALTIME, qns_alarm_handler);
 				data.alarm_inited = true;
 			}
-			
+
 			next_alarm = ktime_set(val, 0);
 			alarm_start_relative(&data.alarm, next_alarm);
 
-			if (data.wakelock_held)
-			{
-				pr_info("QNS: Alarm: releasing wakelock via alarm>0");
+			if (data.wakelock_held) {
+				pr_qns(PR_DEBUG, "Alarm: releasing wakelock via alarm>0\n");
 				__pm_relax(data.wakelock);
 			}
 			data.alarm_value = 0;
@@ -569,32 +515,34 @@ static ssize_t alarm_store(struct class *class, struct class_attribute *attr,
 		}
 		return count;
 	}
-	
+
 	return -EINVAL;
 }
 
 static CLASS_ATTR_RW(alarm);
 
-
-static ssize_t qna_meter_show(struct class *dev,
-				struct class_attribute *attr,
-				char *buf){
+#ifdef CONFIG_QPNP_QNOVO5
+/* if qni driver is existed, qna sysfs is registered on qni driver */
+#else
+static ssize_t
+qna_meter_show(struct class *dev, struct class_attribute *attr, char *buf)
+{
 	ssize_t size = 0;
 
-	pr_info("QNA: qna_meter_show = %d\n", qna_meter);
+	pr_qns(PR_INFO, "QNA: qna_meter_show = %d\n", qna_meter);
 	size = scnprintf(buf, PAGE_SIZE, "%d\n", qna_meter);
 
 	return size;
 }
 
-static ssize_t qna_meter_store(struct class *dev,
-		struct class_attribute *attr,
-        const char *buf,
-        size_t count){
+static ssize_t
+qna_meter_store(struct class *dev,
+	struct class_attribute *attr, const char *buf, size_t count)
+{
 
 	int val, ret = -EINVAL;
 
-	pr_info("QNA: qns_meter_store = %d\n", qna_meter);
+	pr_qns(PR_INFO, "QNA: qns_meter_store = %d\n", qna_meter);
 
 	ret = kstrtoint(buf, 10, &val);
 	qna_meter = val;
@@ -602,25 +550,25 @@ static ssize_t qna_meter_store(struct class *dev,
 	return count;
 }
 
-static ssize_t qna_safety_show(struct class *dev,
-				struct class_attribute *attr,
-				char *buf){
+static ssize_t
+qna_safety_show(struct class *dev, struct class_attribute *attr, char *buf)
+{
 	ssize_t size = 0;
 
-	pr_info("QNA: qna_safety_show = %d\n", qna_safety);
+	pr_qns(PR_INFO, "QNA: qna_safety_show = %d\n", qna_safety);
 	size = scnprintf(buf, PAGE_SIZE, "%d\n", qna_safety);
 
 	return size;
 }
 
-static ssize_t qna_safety_store(struct class *dev,
-		struct class_attribute *attr,
-        const char *buf,
-        size_t count){
+static ssize_t
+qna_safety_store(struct class *dev,
+	struct class_attribute *attr, const char *buf, size_t count)
+{
 
 	int val, ret = -EINVAL;
 
-	pr_info("QNA: qns_safety_store = %d\n", qna_safety);
+	pr_qns(PR_INFO, "QNA: qns_safety_store = %d\n", qna_safety);
 
 	ret = kstrtoint(buf, 10, &val);
 	qna_safety = val;
@@ -628,25 +576,25 @@ static ssize_t qna_safety_store(struct class *dev,
 	return count;
 }
 
-static ssize_t qna_vtwarn_show(struct class *dev,
-				struct class_attribute *attr,
-				char *buf){
+static ssize_t
+qna_vtwarn_show(struct class *dev, struct class_attribute *attr, char *buf)
+{
 	ssize_t size = 0;
 
-	pr_info("QNA: qna_vtwarm_show = %d\n", qna_vtwarm);
+	pr_qns(PR_INFO, "QNA: qna_vtwarm_show = %d\n", qna_vtwarm);
 	size = scnprintf(buf, PAGE_SIZE, "%d\n", qna_vtwarm);
 
 	return size;
 }
 
-static ssize_t qna_vtwarn_store(struct class *dev,
-		struct class_attribute *attr,
-        const char *buf,
-        size_t count){
+static ssize_t
+qna_vtwarn_store(struct class *dev,
+	struct class_attribute *attr, const char *buf, size_t count)
+{
 
 	int val, ret = -EINVAL;
 
-	pr_info("QNA: qns_vtwarm_store = %d\n", qna_vtwarm);
+	pr_qns(PR_INFO, "QNA: qns_vtwarm_store = %d\n", qna_vtwarm);
 
 	ret = kstrtoint(buf, 10, &val);
 	qna_vtwarm = val;
@@ -654,31 +602,32 @@ static ssize_t qna_vtwarn_store(struct class *dev,
 	return count;
 }
 
-static ssize_t qna_pcap_show(struct class *dev,
-				struct class_attribute *attr,
-				char *buf){
+static ssize_t
+qna_pcap_show(struct class *dev, struct class_attribute *attr, char *buf)
+{
 	ssize_t size = 0;
 
-	pr_info("QNA: qna_pcap_show = %d\n", qna_pcap);
+	pr_qns(PR_INFO, "QNA: qna_pcap_show = %d\n", qna_pcap);
 	size = scnprintf(buf, PAGE_SIZE, "%d\n", qna_pcap);
 
 	return size;
 }
 
-static ssize_t qna_pcap_store(struct class *dev,
-		struct class_attribute *attr,
-        const char *buf,
-        size_t count){
+static ssize_t
+qna_pcap_store(struct class *dev,
+	struct class_attribute *attr, const char *buf, size_t count)
+{
 
 	int val, ret = -EINVAL;
 
-	pr_info("QNA: qns_pcap_store = %d\n", qna_pcap);
+	pr_qns(PR_INFO, "QNA: qns_pcap_store = %d\n", qna_pcap);
 
 	ret = kstrtoint(buf, 10, &val);
 	qna_pcap = val;
 
 	return count;
 }
+#endif
 
 static struct attribute *qns_class_attrs[] = {
 	&class_attr_charging_state.attr,
@@ -698,6 +647,9 @@ static struct attribute *qns_class_attrs[] = {
 
 ATTRIBUTE_GROUPS(qns_class);
 
+#ifdef CONFIG_QPNP_QNOVO5
+/* if qni driver is existed, qna sysfs is registered on qni driver */
+#else
 static struct class_attribute qna_attrs[] = {
 	__ATTR(QNA_METER, 0660/*S_IWUGO*/, qna_meter_show, qna_meter_store),
 	__ATTR(QNA_SAFETY, 0660/*S_IWUGO*/, qna_safety_show, qna_safety_store),
@@ -722,6 +674,7 @@ static struct attribute *qna_class_attrs[] = {
 	NULL,
 };
 ATTRIBUTE_GROUPS(qna_class);
+#endif
 
 static struct class qns_class =
 {
@@ -730,6 +683,9 @@ static struct class qns_class =
 	.class_groups = qns_class_groups
 };
 
+#ifdef CONFIG_QPNP_QNOVO5
+/* if qni driver is existed, qna sysfs is registered on qni driver */
+#else
 static struct class qna_class =
 {
 	.name = "qnovo",
@@ -737,15 +693,20 @@ static struct class qna_class =
 	//.class_attrs = qna_attrs
 	.class_groups = qna_class_groups,
 };
+#endif
 
 static int qns_init(void)
 {
 	memset(&data, 0, sizeof(data));
 	data.options = -1;
-	
+
 	class_register(&qns_class);
+#ifdef CONFIG_QPNP_QNOVO5
+/* if qni driver is existed, qna sysfs is registered on qni driver */
+#else
 	class_register(&qna_class);
-	pr_info("QNS: START\n");
+#endif
+	pr_qns(PR_INFO, "START\n");
 	return 0;
 }
 
@@ -764,8 +725,12 @@ static void qns_exit(void)
 	wakeup_source_unregister(data.charge_wakelock);
 
 	class_unregister(&qns_class);
+#ifdef CONFIG_QPNP_QNOVO5
+/* if qni driver is existed, qna sysfs is registered on qni driver */
+#else
 	class_unregister(&qna_class);
-	pr_info("QNS: EXIT\n");
+#endif
+	pr_qns(PR_INFO, "EXIT\n");
 }
 
 module_init(qns_init);
